@@ -315,10 +315,10 @@ def gemini_summarize(title, summary_en, category, api_key):
     if not api_key:
         return None, 0, 0
     prompt = (
-        f"Is news ko 2 lines me easy Hinglish me summarize karo. "
-        f"Pehli line: kya hua (number/date ho to likho). "
-        f"Dusri line: 'Tere liye kyun:' se shuru karo, ek {category} me interested "
-        f"AI Engineer Intern ke liye kyun kaam ki hai. "
+        f"Is news ko EXACTLY 2 lines me easy Hinglish me summarize karo. "
+        f"Line 1: kya hua (number/date ho to likho). "
+        f"Line 2: EXACTLY 'Tere liye kyun: ' se shuru karo, aur ek {category} me interested "
+        f"AI Engineer Intern ke liye kyun kaam ki hai, ye likho. "
         f"Jhooth mat likho, sirf di hui info use karo.\n\n"
         f"Title: {title}\nSummary: {summary_en}"
     )
