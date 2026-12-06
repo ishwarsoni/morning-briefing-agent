@@ -94,6 +94,31 @@ FALLBACK_WHY = {
     "Health": "Tere liye kyun: Health se related update hai.",
     "Education": "Tere liye kyun: Exams / education se related update hai.",
 }
+FALLBACK_WHY_EN = {
+    "AI News": "Why it matters for you: Useful for OncoLink and interviews.",
+    "Jobs": "Why it matters for you: Related to AI Engineer / Intern roles — if it is an opening, check the official site before applying.",
+    "Tech": "Why it matters for you: A daily tech update that can make your work easier or automated.",
+    "Startups": "Why it matters for you: Shows what problems startups face and what AI is solving.",
+    "Finance": "Why it matters for you: An update about markets and money.",
+    "Cricket": "Why it matters for you: A cricket update.",
+    "Sports": "Why it matters for you: A sports update.",
+    "Bollywood": "Why it matters for you: An entertainment update.",
+    "Politics": "Why it matters for you: A big story from India.",
+    "World": "Why it matters for you: A big story from the world.",
+    "Science": "Why it matters for you: A new science update.",
+    "Health": "Why it matters for you: A health-related update.",
+    "Education": "Why it matters for you: An update related to exams and education.",
+}
+# Language: "hinglish" ya "english". CLI --language se set hota hai, default english.
+LANGUAGE = "english"
+
+
+def why_line(category, lang=None):
+    """Category ki 'why' line us language me do."""
+    lang = lang or LANGUAGE
+    if lang == "english":
+        return WHY_EN.get(category, "")
+    return WHY_FOR_YOU.get(category, "")
 FALLBACK_DEFAULTS = {
     "fresh_days": 7, "briefing_size": 5, "whatsapp_chunk": 1000,
     "telegram_chunk": 4000, "gemini_model": "gemini-2.5-flash-lite",
@@ -104,14 +129,16 @@ FALLBACK_DEFAULTS = {
 def load_config():
     """config/interests.yaml padho. Na mile ya PyYAML na ho to fallback use karo.
 
-    Returns: (feeds {category: [rss_url, ...]}, why {category: line}, defaults dict)
+    Returns: (feeds {category: [rss_url, ...]}, why {category: Hinglish line},
+              why_en {category: English line}, defaults dict)
     """
     defaults = dict(FALLBACK_DEFAULTS)
     feeds = {cat: [gn_url(q) for q in qs] for cat, qs in FALLBACK_FEEDS.items()}
     why = dict(FALLBACK_WHY)
+    why_en = dict(FALLBACK_WHY_EN)
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "config", "interests.yaml")
     if yaml is None or not os.path.exists(path):
-        return feeds, why, defaults
+        return feeds, why, why_en, defaults
     try:
         with open(path, encoding="utf-8") as f:
             cfg = yaml.safe_load(f) or {}
@@ -119,12 +146,13 @@ def load_config():
         for cat, info in (cfg.get("interests", {}) or {}).items():
             feeds[cat] = [gn_url(q) for q in info.get("queries", [])]
             why[cat] = info.get("why", "")
-        return feeds, why, defaults
+            why_en[cat] = info.get("why_en", "")
+        return feeds, why, why_en, defaults
     except Exception:
-        return feeds, why, defaults
+        return feeds, why, why_en, defaults
 
 
-RSS_FEEDS, WHY_FOR_YOU, CONFIG = load_config()
+RSS_FEEDS, WHY_FOR_YOU, WHY_EN, CONFIG = load_config()
 FRESH_DAYS = int(CONFIG.get("fresh_days", 7))
 DEFAULT_SIZE = int(CONFIG.get("briefing_size", 5))
 GEMINI_MODEL = CONFIG.get("gemini_model", "gemini-2.5-flash-lite")
@@ -237,14 +265,14 @@ def fetch_all_news(interests, custom=""):
                 rows.append({
                     "title": title, "category": category, "source": source,
                     "date": entry.get("published", ""), "summary_en": summary or title,
-                    "why": WHY_FOR_YOU.get(category, ""),
+                    "why": why_line(category),
                     "is_job": category == "Jobs", "link": link,
                 })
     return rows, total, failed
 
 
 # --- Guardrail ---
-def filter_fresh(rows):
+def filter_fresh(rows, lang=None):
     """Sirf last 7 din ki news rakho, Trust Score lagao.
 
     Returns: (fresh_rows, dropped_count)
@@ -255,59 +283,74 @@ def filter_fresh(rows):
         if age is not None and age > FRESH_DAYS:
             dropped += 1
             continue
-        score, reasons = trust_score(row)
+        score, reasons = trust_score(row, lang)
         row["trust"] = score
         row["trust_reasons"] = reasons
         fresh.append(row)
     return fresh, dropped
 
 
-def trust_score(row):
+def trust_score(row, lang=None):
+    lang = lang or LANGUAGE
+    en = lang == "english"
     score, reasons = 100, []
     if not row["source"]:
         score -= 30
-        reasons.append("Source nahi hai (-30)")
+        reasons.append("No source (-30)" if en else "Source nahi hai (-30)")
     if not row["date"]:
         score -= 20
-        reasons.append("Date nahi hai (-20)")
+        reasons.append("No date (-20)" if en else "Date nahi hai (-20)")
     else:
         age = age_days(row["date"])
         if age is None:
             score -= 10
-            reasons.append("Date samajh nahi aayi (-10)")
+            reasons.append("Date not understood (-10)" if en else "Date samajh nahi aayi (-10)")
         elif age > FRESH_DAYS:
             score -= 25
-            reasons.append(f"Purani news hai — {int(age)} din purani (-25)")
+            reasons.append(f"Old news — {int(age)} days old (-25)" if en else f"Purani news hai — {int(age)} din purani (-25)")
         elif age > 3:
             score -= 10
-            reasons.append(f"{int(age)} din purani hai (-10)")
+            reasons.append(f"{int(age)} days old (-10)" if en else f"{int(age)} din purani hai (-10)")
     if not row["link"]:
         score -= 10
-        reasons.append("Original link nahi hai (-10)")
+        reasons.append("No original link (-10)" if en else "Original link nahi hai (-10)")
     if any(w in row["title"].lower() for w in SENSATIONAL):
         score -= 30
-        reasons.append("Sensational claim lagta hai (-30)")
+        reasons.append("Looks like a sensational claim (-30)" if en else "Sensational claim lagta hai (-30)")
     if not reasons:
-        reasons.append("Source + date + link hain, claim normal hai")
+        reasons.append("Source + date + link present, claim looks normal" if en else "Source + date + link hain, claim normal hai")
     return max(score, 0), ", ".join(reasons)
 
 
 # --- Summarizer ---
-def template_summary(row):
-    return f"{row['summary_en']} {row['why']}"
+def template_summary(row, lang=None):
+    lang = lang or LANGUAGE
+    why = row.get("why", "") if lang == "hinglish" else why_line(row.get("category", ""), "english")
+    return f"{row['summary_en']} {why}"
 
 
-def gemini_summarize(title, summary_en, category, api_key):
+def gemini_summarize(title, summary_en, category, api_key, lang=None):
     if not api_key:
         return None, 0, 0
-    prompt = (
-        "Is news ko EXACTLY 2 lines me easy Hinglish me summarize karo. "
-        "Line 1: kya hua (number/date ho to likho). "
-        "Line 2: EXACTLY 'Tere liye kyun: ' se shuru karo, aur ek "
-        f"{category} me interested AI Engineer Intern ke liye kyun kaam ki hai, ye likho. "
-        "Jhooth mat likho, sirf di hui info use karo.\n\n"
-        f"Title: {title}\nSummary: {summary_en}"
-    )
+    lang = lang or LANGUAGE
+    if lang == "english":
+        prompt = (
+            "Summarize this news in EXACTLY 2 lines in simple English. "
+            "Line 1: what happened (include numbers/dates if any). "
+            "Line 2: start EXACTLY with 'Why it matters for you: ' and write why it matters "
+            f"for an AI Engineer Intern interested in {category}. "
+            "Do not invent anything, use only the given info.\n\n"
+            f"Title: {title}\nSummary: {summary_en}"
+        )
+    else:
+        prompt = (
+            "Is news ko EXACTLY 2 lines me easy Hinglish me summarize karo. "
+            "Line 1: kya hua (number/date ho to likho). "
+            "Line 2: EXACTLY 'Tere liye kyun: ' se shuru karo, aur ek "
+            f"{category} me interested AI Engineer Intern ke liye kyun kaam ki hai, ye likho. "
+            "Jhooth mat likho, sirf di hui info use karo.\n\n"
+            f"Title: {title}\nSummary: {summary_en}"
+        )
     payload = json.dumps({
         "contents": [{"parts": [{"text": prompt}]}],
         "generationConfig": {"temperature": 0.3, "maxOutputTokens": 200},
@@ -330,8 +373,11 @@ def gemini_summarize(title, summary_en, category, api_key):
 
 
 # --- Delivery ---
-def format_briefing(picked, date_str):
-    lines = [f"☀️ Morning Briefing — {date_str}", "", "Aaj ki top stories:", ""]
+def format_briefing(picked, date_str, lang=None):
+    lang = lang or LANGUAGE
+    en = lang == "english"
+    lines = [f"☀️ Morning Briefing — {date_str}", "",
+             "Today's top stories:" if en else "Aaj ki top stories:", ""]
     for i, row in enumerate(picked, 1):
         lines.append(f"{i}. {row['title']}")
         lines.append(f"   {row['hinglish']}")
@@ -339,7 +385,8 @@ def format_briefing(picked, date_str):
         if row["link"]:
             lines.append(f"   Link: {row['link']}")
         lines.append("")
-    lines.append("Jobs wali news hai, job opening nahi — apply se pehle official site check karo.")
+    lines.append("This is jobs-related news, not a job opening — check the official site before applying." if en
+                 else "Jobs wali news hai, job opening nahi — apply se pehle official site check karo.")
     return "\n".join(lines)
 
 
@@ -408,6 +455,8 @@ def main():
     parser = argparse.ArgumentParser(description="Morning Briefing — daily sender (Phase 3+4)")
     parser.add_argument("--interests", default=",".join(DEFAULT_INTERESTS), help="Comma-separated interests")
     parser.add_argument("--custom", default="", help="Custom topic, jaise UPSC")
+    parser.add_argument("--language", default="english", choices=["hinglish", "english"],
+                        help="Briefing ki language — Hinglish pehle option hai, default English hai")
     parser.add_argument("--size", type=int, default=DEFAULT_SIZE)
     parser.add_argument("--dry-run", action="store_true", help="Sirf print karo, Telegram pe mat bhejo")
     parser.add_argument("--send-telegram", action="store_true", help="Telegram pe bhejo")
@@ -415,9 +464,11 @@ def main():
     args = parser.parse_args()
 
     load_env_file()
+    global LANGUAGE
+    LANGUAGE = args.language
     start = time.time()
     interests = [s.strip() for s in args.interests.split(",") if s.strip()]
-    logger.info("Run shuru — interests: %s, custom: %s", interests, args.custom or "-")
+    logger.info("Run shuru — language: %s, interests: %s, custom: %s", LANGUAGE, interests, args.custom or "-")
 
     rows, total, failed = fetch_all_news(interests, args.custom)
     logger.info("Fetch: %s stories, %s/%s feeds ok, %s fail", len(rows), total - failed, total, failed)

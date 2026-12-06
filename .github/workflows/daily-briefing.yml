@@ -29,7 +29,7 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-        run: python3 daily_briefing.py --send-telegram --output morning-briefing.txt
+        run: python3 daily_briefing.py --send-telegram --language english --output morning-briefing.txt
 
       - name: Briefing file save karo (log ke liye)
         uses: actions/upload-artifact@v4

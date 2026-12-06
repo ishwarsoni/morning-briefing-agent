@@ -17,52 +17,65 @@ interests:
       - "artificial intelligence"
       - "AI agents LLM"
     why: "Tere liye kyun: OncoLink aur interview me kaam aayega."
+    why_en: "Why it matters for you: Useful for OncoLink and interviews."
   Jobs:
     queries:
       - "AI Engineer jobs India"
       - "AI internship India 2026"
     why: "Tere liye kyun: AI Engineer / Intern role se related news hai — opening ho to official site pe check karke apply karna."
+    why_en: "Why it matters for you: Related to AI Engineer / Intern roles — if it is an opening, check the official site before applying."
   Tech:
     queries:
       - "technology India"
     why: "Tere liye kyun: Roz ka tech update hai, jo kaam ko easy ya automate kar sakta hai."
+    why_en: "Why it matters for you: A daily tech update that can make your work easier or automated."
   Startups:
     queries:
       - "Indian startups funding"
     why: "Tere liye kyun: Startup me kya problem hai, aur AI se kya solve ho raha hai."
+    why_en: "Why it matters for you: Shows what problems startups face and what AI is solving."
   Finance:
     queries:
       - "Indian stock market"
     why: "Tere liye kyun: Market aur paise se related update hai."
+    why_en: "Why it matters for you: An update about markets and money."
   Cricket:
     queries:
       - "cricket India"
     why: "Tere liye kyun: Cricket ka update hai."
+    why_en: "Why it matters for you: A cricket update."
   Sports:
     queries:
       - "sports India"
     why: "Tere liye kyun: Sports ka update hai."
+    why_en: "Why it matters for you: A sports update."
   Bollywood:
     queries:
       - "Bollywood"
     why: "Tere liye kyun: Entertainment ka update hai."
+    why_en: "Why it matters for you: An entertainment update."
   Politics:
     queries:
       - "India politics"
     why: "Tere liye kyun: India ki badi khabar hai."
+    why_en: "Why it matters for you: A big story from India."
   World:
     queries:
       - "world news"
     why: "Tere liye kyun: Duniya ki badi khabar hai."
+    why_en: "Why it matters for you: A big story from the world."
   Science:
     queries:
       - "science news"
     why: "Tere liye kyun: Science ka naya update hai."
+    why_en: "Why it matters for you: A new science update."
   Health:
     queries:
       - "health news India"
     why: "Tere liye kyun: Health se related update hai."
+    why_en: "Why it matters for you: A health-related update."
   Education:
     queries:
       - "education India exams"
     why: "Tere liye kyun: Exams / education se related update hai."
+    why_en: "Why it matters for you: An update related to exams and education."

@@ -53,7 +53,7 @@ def test_trust_score_full_info_is_100():
 
 
 def test_trust_score_no_source_minus_30():
-    score, reasons = db.trust_score(_row(source=""))
+    score, reasons = db.trust_score(_row(source=""), "hinglish")
     assert score == 70
     assert "Source" in reasons
 
@@ -79,9 +79,45 @@ def test_filter_fresh_drops_old():
 
 # --- Summarizer ---
 def test_template_summary_has_why_line():
-    s = db.template_summary(_row())
+    s = db.template_summary(_row(), "hinglish")
     assert "Tere liye kyun:" in s
     assert "AI jobs" in s
+
+
+def test_template_summary_english_default():
+    s = db.template_summary(_row())
+    assert "Why it matters for you:" in s
+    assert "Tere liye kyun:" not in s
+
+
+def test_template_summary_english_uses_english_why():
+    s = db.template_summary(_row(), "english")
+    assert "Why it matters for you: Useful for OncoLink and interviews." in s
+
+
+def test_trust_score_english_reasons():
+    score, reasons = db.trust_score(_row(source=""), "english")
+    assert score == 70
+    assert "No source" in reasons
+
+
+def test_format_briefing_english():
+    picked = [_row(hinglish="Line 1. Why it matters for you: useful.", trust=100)]
+    text = db.format_briefing(picked, "Sun, 06 Dec 2026", "english")
+    assert "Today's top stories:" in text
+    assert "not a job opening" in text
+
+
+def test_format_briefing_hinglish():
+    picked = [_row(hinglish="Line 1. Tere liye kyun: kaam aayega.", trust=100)]
+    text = db.format_briefing(picked, "Sun, 06 Dec 2026", "hinglish")
+    assert "Aaj ki top stories:" in text
+    assert "job opening nahi" in text
+
+
+def test_config_why_en_present():
+    assert db.WHY_EN["AI News"].startswith("Why it matters for you:")
+    assert len(db.WHY_EN) == 13
 
 
 # --- Config ---

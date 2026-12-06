@@ -113,6 +113,23 @@ WHY_FOR_YOU = {
     "Education": "Tere liye kyun: Exams / education se related update hai.",
 }
 
+# English wali "Why it matters for you" line — user ko news English me chahiye.
+WHY_FOR_YOU_EN = {
+    "AI News": "Why it matters for you: Useful for OncoLink and interviews.",
+    "Jobs": "Why it matters for you: Related to AI Engineer / Intern roles — if it is an opening, check the official site before applying.",
+    "Tech": "Why it matters for you: A daily tech update that can make your work easier or automated.",
+    "Startups": "Why it matters for you: Shows what problems startups face and what AI is solving.",
+    "Finance": "Why it matters for you: An update about markets and money.",
+    "Cricket": "Why it matters for you: A cricket update.",
+    "Sports": "Why it matters for you: A sports update.",
+    "Bollywood": "Why it matters for you: An entertainment update.",
+    "Politics": "Why it matters for you: A big story from India.",
+    "World": "Why it matters for you: A big story from the world.",
+    "Science": "Why it matters for you: A new science update.",
+    "Health": "Why it matters for you: A health-related update.",
+    "Education": "Why it matters for you: An update related to exams and education.",
+}
+
 SENSATIONAL_WORDS = ["breaking!!", "replace all", "tomorrow!!!", "shocking", "you won't believe"]
 
 
@@ -209,6 +226,7 @@ def fetch_all_news(wanted_tuple, custom=""):
         feeds_to_fetch[custom] = [gn_url(custom)]
         if custom not in WHY_FOR_YOU:
             WHY_FOR_YOU[custom] = f"Tere liye kyun: {custom} tera apna interest hai, isliye ye news chuni hai."
+            WHY_FOR_YOU_EN[custom] = f"Why it matters for you: {custom} is your own interest, that is why this story was picked."
 
     for category, urls in feeds_to_fetch.items():
         for feed_url in urls:
@@ -241,6 +259,7 @@ def fetch_all_news(wanted_tuple, custom=""):
                     "date": entry.get("published", ""),
                     "summary_en": summary,
                     "why_for_you": WHY_FOR_YOU.get(category, ""),
+                    "why_for_you_en": WHY_FOR_YOU_EN.get(category, ""),
                     "is_job": "Yes" if category == "Jobs" else "No",
                     "has_source": "Yes" if source else "No",
                     "has_date": "Yes" if entry.get("published") else "No",
@@ -264,11 +283,22 @@ def filter_fresh(df, max_days=FRESH_DAYS):
 
 
 # ---------------------------------------------------------------------------
-# Agent 2 — Summarizer Agent: 2-line Hinglish summary
+# Agent 2 — Summarizer Agent: 2-line summary (Hinglish ya English)
 # ---------------------------------------------------------------------------
+def make_summary(row, language="english"):
+    """Template summary: Summary + 'why' line jod do. LLM fail ho to yehi use hota hai."""
+    if language == "english":
+        why = row.get("why_for_you_en", "") if hasattr(row, "get") else row["why_for_you_en"]
+        if not why:
+            why = "Why it matters for you: This story matches your interest."
+    else:
+        why = row.get("why_for_you", "") if hasattr(row, "get") else row["why_for_you"]
+    return f"{row['summary_en']} {why}"
+
+
 def make_hinglish_summary(row):
-    """Template summary: Summary + 'Tere liye kyun' jod do. LLM fail ho to yehi use hota hai."""
-    return f"{row['summary_en']} {row['why_for_you']}"
+    """Purana naam — Hinglish template summary (backward compat)."""
+    return make_summary(row, "hinglish")
 
 
 def load_env_file():
@@ -306,22 +336,32 @@ def get_gemini_key():
     return os.environ.get("GEMINI_API_KEY", "")
 
 
-def gemini_summarize(title, summary_en, category, api_key):
-    """Gemini se 2-line Hinglish summary banao.
+def gemini_summarize(title, summary_en, category, api_key, language="english"):
+    """Gemini se 2-line summary banao — Hinglish ya English, language ke hisab se.
 
     Returns: (text, input_tokens, output_tokens) — fail ho to (None, 0, 0).
     Model pehle gemini-2.5-flash-lite, fail ho to gemini-3.5-flash-lite try karo.
     """
     if not api_key:
         return None, 0, 0
-    prompt = (
-        f"Is news ko EXACTLY 2 lines me easy Hinglish me summarize karo. "
-        f"Line 1: kya hua (number/date ho to likho). "
-        f"Line 2: EXACTLY 'Tere liye kyun: ' se shuru karo, aur ek {category} me interested "
-        f"AI Engineer Intern ke liye kyun kaam ki hai, ye likho. "
-        f"Jhooth mat likho, sirf di hui info use karo.\n\n"
-        f"Title: {title}\nSummary: {summary_en}"
-    )
+    if language == "english":
+        prompt = (
+            f"Summarize this news in EXACTLY 2 lines in simple English. "
+            f"Line 1: what happened (include numbers/dates if any). "
+            f"Line 2: start EXACTLY with 'Why it matters for you: ' and write why it matters "
+            f"for an AI Engineer Intern interested in {category}. "
+            f"Do not invent anything, use only the given info.\n\n"
+            f"Title: {title}\nSummary: {summary_en}"
+        )
+    else:
+        prompt = (
+            f"Is news ko EXACTLY 2 lines me easy Hinglish me summarize karo. "
+            f"Line 1: kya hua (number/date ho to likho). "
+            f"Line 2: EXACTLY 'Tere liye kyun: ' se shuru karo, aur ek {category} me interested "
+            f"AI Engineer Intern ke liye kyun kaam ki hai, ye likho. "
+            f"Jhooth mat likho, sirf di hui info use karo.\n\n"
+            f"Title: {title}\nSummary: {summary_en}"
+        )
     payload = json.dumps({
         "contents": [{"parts": [{"text": prompt}]}],
         "generationConfig": {"temperature": 0.3, "maxOutputTokens": 200},
@@ -439,15 +479,23 @@ def rank_stories(df, briefing_size):
 # ---------------------------------------------------------------------------
 st.set_page_config(page_title="Morning Briefing Agent", layout="centered")
 st.title("Morning Briefing Agent")
-st.write("Subah 7 baje wala briefing — har interest ki news, Hinglish me, sirf 5 stories. Har story 4 agents se guzarti hai, final tabhi hoti hai jab tu approve kare.")
+st.write("Subah 7 baje wala briefing — har interest ki news, Hinglish ya English me, sirf 5 stories. Har story 4 agents se guzarti hai, final tabhi hoti hai jab tu approve kare.")
 st.caption("Production level: Real RSS daily, har interest, caching, duplicate hatana, original link. Job wali news real news hai — job opening nahi, apply se pehle official site check karo.")
 
-# --- Input: mode, interests, custom topic, size, tasks ---
+# --- Input: mode, language, interests, custom topic, size, tasks ---
 mode = st.radio(
     "News kahan se aaye?",
     ["Real News (RSS, daily)", "Sample Data (seekhne ke liye)"],
     index=0,
 )
+
+# Language: Hinglish pehle option hai, default English hai (user ko news English me chahiye).
+language_choice = st.radio(
+    "Briefing kis language me chahiye?",
+    ["Hinglish", "English"],
+    index=1,
+)
+language = "hinglish" if language_choice == "Hinglish" else "english"
 
 st.subheader("Tera interest chuno — har interest par news milegi")
 interests = st.multiselect(
@@ -525,7 +573,7 @@ if mode.startswith("Real") and not picked.empty:
         st.info(f"Guardrail ne {dropped_old} purani story hata di (7 din se zyada purani).")
 
 # --- Agent 2: template summary banao (LLM fail ho to yehi rahega) ---
-picked["hinglish"] = picked.apply(make_hinglish_summary, axis=1)
+picked["hinglish"] = picked.apply(lambda r: make_summary(r, language), axis=1)
 picked["summary_source"] = "template"
 
 # --- Agent 3: Trust Score lagao ---
@@ -547,7 +595,7 @@ if use_llm and gemini_key and not picked.empty:
         for idx in picked.index:
             text, in_tok, out_tok = gemini_summarize(
                 picked.at[idx, "title"], picked.at[idx, "summary_en"],
-                picked.at[idx, "category"], gemini_key,
+                picked.at[idx, "category"], gemini_key, language,
             )
             if text:
                 picked.at[idx, "hinglish"] = text
