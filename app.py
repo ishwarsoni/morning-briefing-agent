@@ -549,6 +549,23 @@ def pick_important(df, max_size, min_trust=MIN_IMPORTANT_TRUST, min_count=BRIEFI
 # UI — Streamlit page
 # ---------------------------------------------------------------------------
 st.set_page_config(page_title="Morning Briefing Agent", layout="centered")
+# Mobile-friendly CSS: chhoti screen par headings chhote, side padding kam,
+# buttons ko ungli se dabane layak (min 44px). Desktop par kuch nahi badalta.
+st.markdown("""
+<style>
+@media (max-width: 768px) {
+  h1 { font-size: 1.7rem !important; line-height: 1.25 !important; }
+  h2 { font-size: 1.35rem !important; }
+  h3 { font-size: 1.1rem !important; line-height: 1.35 !important; }
+  .block-container { padding-left: 1rem !important; padding-right: 1rem !important; }
+  div[data-testid="stButton"] > button { min-height: 44px; }
+  div[data-testid="stDownloadButton"] > button { min-height: 44px; }
+  /* Streamlit mobile par har column ko min-width: 100% dekar stack kar deta hai
+     (interest list me naam ek line, ❌ neeche) — usko hatao, columns side by side rahein. */
+  div[data-testid="stColumn"] { min-width: 0 !important; }
+}
+</style>
+""", unsafe_allow_html=True)
 st.title("Morning Briefing Agent")
 st.write("Your 7 AM briefing — news for every interest, in English or Hinglish, with only the most important stories (3 to 10, ranked by Trust Score, never a fixed 5). Every story passes through 4 agents and becomes final only when you approve it.")
 st.caption("Production grade: live RSS every day, all interests, caching, duplicates removed, original source linked. Job news is real news, not a job opening — always check the official site before applying.")
@@ -579,13 +596,12 @@ if remaining:
             st.rerun()
 else:
     st.info("All 13 categories selected — none left.")
-# Order dikhao + hatao
+# Order dikhao + hatao — mobile par 3 column dab jaate the, isliye 2 column:
+# number naam ke saath hi likha hai, ❌ alag column me.
 for i, cat in enumerate(list(st.session_state.ordered_interests)):
-    col_num, col_name, col_x = st.columns([1, 5, 1])
-    with col_num:
-        st.write(f"{i + 1}.")
+    col_name, col_x = st.columns([6, 1])
     with col_name:
-        st.write(cat)
+        st.write(f"{i + 1}. {cat}")
     with col_x:
         if st.button("❌", key=f"rm_{cat}"):
             st.session_state.ordered_interests.remove(cat)
@@ -747,7 +763,7 @@ with st.expander("LLMOps Dashboard — time, tokens and cost"):
             st.write(f"Total tokens: {int(log_df['input_tokens'].sum() + log_df['output_tokens'].sum())}")
             st.write(f"Total cost estimate: ₹{round(float(log_df['cost_inr_estimate'].sum()), 4)} (actual cost on the free tier: ₹0)")
             st.write(f"Average time per briefing: {round(float(log_df['seconds'].mean()), 1)}s")
-            st.dataframe(log_df.tail(10))
+            st.dataframe(log_df.tail(10), use_container_width=True)
         except Exception:
             st.write("Could not read the log — no briefing logged yet.")
     else:
