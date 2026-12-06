@@ -6,3 +6,5 @@ venv/
 streamlit.log
 streamlit-error.log
 morning-briefing.txt
+morning-briefing-whatsapp.txt
+logs/

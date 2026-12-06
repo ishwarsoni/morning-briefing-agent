@@ -1,0 +1,393 @@
+"""Daily Briefing Sender — Phase 3 (Din 15-20).
+
+Subah 7 baje auto chalta hai (GitHub Actions, roz 01:30 UTC = 07:00 IST).
+Kaam:
+  1. Real RSS se news lao (retry 2 baar, fail ho to "news nahi mili" — sample mat dikhao)
+  2. Gemini se 2-line Hinglish summary (key ho to, nahi to template)
+  3. Guardrail: Trust Score, sirf last 7 din ki news
+  4. Top 5 chun ke briefing banao
+  5. Telegram pe bhejo (free), Email format + WhatsApp-ready chunks file me save karo
+
+Secrets env se aate hain, kabhi code me nahi:
+  GEMINI_API_KEY, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID
+Local pe .env file se bhi padhta hai.
+
+Run (dry-run, bina bheje):
+  python3 daily_briefing.py --dry-run
+
+Run (Telegram pe bhejo):
+  python3 daily_briefing.py --send-telegram
+
+GitHub Actions me yehi script roz subah chalta hai.
+"""
+import argparse
+import csv
+import json
+import os
+import re
+import sys
+import time
+import urllib.parse
+import urllib.request
+import xml.etree.ElementTree as ET
+from datetime import datetime
+
+# --- Constants ---
+FRESH_DAYS = 7
+MAX_SUMMARY_CHARS = 220
+DEFAULT_SIZE = 5
+GEMINI_MODEL = "gemini-2.5-flash-lite"
+GEMINI_FALLBACK_MODEL = "gemini-3.5-flash-lite"
+WHATSAPP_CHUNK = 1000
+
+DEFAULT_INTERESTS = ["AI News", "Jobs", "Tech"]
+
+
+def gn_url(query):
+    q = urllib.parse.quote_plus(query)
+    return f"https://news.google.com/rss/search?q={q}&hl=en-IN&gl=IN&ceid=IN:en"
+
+
+RSS_FEEDS = {
+    "AI News": [gn_url("artificial intelligence"), gn_url("AI agents LLM")],
+    "Jobs": [gn_url("AI Engineer jobs India"), gn_url("AI internship India 2026")],
+    "Tech": [gn_url("technology India")],
+    "Startups": [gn_url("Indian startups funding")],
+    "Finance": [gn_url("Indian stock market")],
+    "Cricket": [gn_url("cricket India")],
+    "Sports": [gn_url("sports India")],
+    "Bollywood": [gn_url("Bollywood")],
+    "Politics": [gn_url("India politics")],
+    "World": [gn_url("world news")],
+    "Science": [gn_url("science news")],
+    "Health": [gn_url("health news India")],
+    "Education": [gn_url("education India exams")],
+}
+
+WHY_FOR_YOU = {
+    "AI News": "Tere liye kyun: OncoLink aur interview me kaam aayega.",
+    "Jobs": "Tere liye kyun: AI Engineer / Intern role se related news hai — opening ho to official site pe check karke apply karna.",
+    "Tech": "Tere liye kyun: Roz ka tech update hai, jo kaam ko easy ya automate kar sakta hai.",
+    "Startups": "Tere liye kyun: Startup me kya problem hai, aur AI se kya solve ho raha hai.",
+    "Finance": "Tere liye kyun: Market aur paise se related update hai.",
+    "Cricket": "Tere liye kyun: Cricket ka update hai.",
+    "Sports": "Tere liye kyun: Sports ka update hai.",
+    "Bollywood": "Tere liye kyun: Entertainment ka update hai.",
+    "Politics": "Tere liye kyun: India ki badi khabar hai.",
+    "World": "Tere liye kyun: Duniya ki badi khabar hai.",
+    "Science": "Tere liye kyun: Science ka naya update hai.",
+    "Health": "Tere liye kyun: Health se related update hai.",
+    "Education": "Tere liye kyun: Exams / education se related update hai.",
+}
+
+SENSATIONAL = ["breaking!!", "replace all", "tomorrow!!!", "shocking", "you won't believe"]
+
+
+# --- Helpers ---
+def load_env_file():
+    if not os.path.exists(".env"):
+        return
+    try:
+        with open(".env", encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                k, v = line.split("=", 1)
+                os.environ.setdefault(k.strip(), v.strip())
+    except Exception:
+        pass
+
+
+def clean_text(html_text):
+    if not html_text:
+        return ""
+    text = re.sub(r"<[^>]+>", " ", str(html_text))
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def parse_date(date_str):
+    """Date string ko datetime banao. Samajh na aaye to None do."""
+    from email.utils import parsedate_to_datetime
+    try:
+        return parsedate_to_datetime(str(date_str or ""))
+    except Exception:
+        return None
+
+
+def age_days(date_str):
+    parsed = parse_date(date_str)
+    if not parsed:
+        return None
+    now = datetime.now(parsed.tzinfo) if parsed.tzinfo else datetime.now()
+    return (now - parsed).total_seconds() / 86400
+
+
+# --- Research Agent ---
+def fetch_one_feed(feed_url):
+    req = urllib.request.Request(feed_url, headers={"User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(req, timeout=15) as r:
+        root = ET.fromstring(r.read())
+    out = []
+    for item in root.findall(".//item")[:6]:
+        out.append({
+            "title": item.findtext("title") or "",
+            "link": item.findtext("link") or "",
+            "published": item.findtext("pubDate") or "",
+            "summary": item.findtext("description") or "",
+            "source": item.findtext("source") or "",
+        })
+    return out
+
+
+def fetch_all_news(interests, custom=""):
+    """RSS se news lao. Har feed pe 2 baar retry karo. Fail feed pe ruko mat."""
+    rows, seen, failed, total = [], set(), 0, 0
+    feeds = {cat: RSS_FEEDS.get(cat, []) for cat in interests}
+    if custom:
+        feeds[custom] = [gn_url(custom)]
+    for category, urls in feeds.items():
+        for feed_url in urls:
+            total += 1
+            entries = []
+            for attempt in range(3):  # pehli try + 2 retry
+                try:
+                    entries = fetch_one_feed(feed_url)
+                    break
+                except Exception:
+                    if attempt == 2:
+                        failed += 1
+                    time.sleep(2)
+            for entry in entries:
+                title = (entry.get("title") or "").strip()
+                if not title or title in seen:
+                    continue
+                seen.add(title)
+                link = entry.get("link", "")
+                m = re.search(r"https?://(?:www\.)?([^/]+)", link or "")
+                source = entry.get("source", "") or (m.group(1) if m else "Google News")
+                summary = clean_text(entry.get("summary", ""))
+                if len(summary) > MAX_SUMMARY_CHARS:
+                    summary = summary[:MAX_SUMMARY_CHARS].rsplit(" ", 1)[0] + "..."
+                rows.append({
+                    "title": title, "category": category, "source": source,
+                    "date": entry.get("published", ""), "summary_en": summary or title,
+                    "why": WHY_FOR_YOU.get(category, ""),
+                    "is_job": category == "Jobs", "link": link,
+                })
+    return rows, total, failed
+
+
+# --- Guardrail ---
+def trust_score(row):
+    score, reasons = 100, []
+    if not row["source"]:
+        score -= 30
+        reasons.append("Source nahi hai (-30)")
+    if not row["date"]:
+        score -= 20
+        reasons.append("Date nahi hai (-20)")
+    else:
+        age = age_days(row["date"])
+        if age is None:
+            score -= 10
+            reasons.append("Date samajh nahi aayi (-10)")
+        elif age > FRESH_DAYS:
+            score -= 25
+            reasons.append(f"Purani news hai — {int(age)} din purani (-25)")
+        elif age > 3:
+            score -= 10
+            reasons.append(f"{int(age)} din purani hai (-10)")
+    if not row["link"]:
+        score -= 10
+        reasons.append("Original link nahi hai (-10)")
+    if any(w in row["title"].lower() for w in SENSATIONAL):
+        score -= 30
+        reasons.append("Sensational claim lagta hai (-30)")
+    if not reasons:
+        reasons.append("Source + date + link hain, claim normal hai")
+    return max(score, 0), ", ".join(reasons)
+
+
+# --- Summarizer ---
+def template_summary(row):
+    return f"{row['summary_en']} {row['why']}"
+
+
+def gemini_summarize(title, summary_en, category, api_key):
+    if not api_key:
+        return None, 0, 0
+    prompt = (
+        "Is news ko EXACTLY 2 lines me easy Hinglish me summarize karo. "
+        "Line 1: kya hua (number/date ho to likho). "
+        "Line 2: EXACTLY 'Tere liye kyun: ' se shuru karo, aur ek "
+        f"{category} me interested AI Engineer Intern ke liye kyun kaam ki hai, ye likho. "
+        "Jhooth mat likho, sirf di hui info use karo.\n\n"
+        f"Title: {title}\nSummary: {summary_en}"
+    )
+    payload = json.dumps({
+        "contents": [{"parts": [{"text": prompt}]}],
+        "generationConfig": {"temperature": 0.3, "maxOutputTokens": 200},
+    }).encode()
+    for model in [GEMINI_MODEL, GEMINI_FALLBACK_MODEL]:
+        req = urllib.request.Request(
+            f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+            data=payload, headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=20) as r:
+                data = json.load(r)
+                text = data["candidates"][0]["content"]["parts"][0]["text"].strip()
+                usage = data.get("usageMetadata", {})
+                return text, int(usage.get("promptTokenCount", 0)), int(usage.get("candidatesTokenCount", 0))
+        except Exception:
+            continue
+    return None, 0, 0
+
+
+# --- Delivery ---
+def format_briefing(picked, date_str):
+    lines = [f"☀️ Morning Briefing — {date_str}", "", "Aaj ki top stories:", ""]
+    for i, row in enumerate(picked, 1):
+        lines.append(f"{i}. {row['title']}")
+        lines.append(f"   {row['hinglish']}")
+        lines.append(f"   Source: {row['source']} | Trust: {row['trust']}/100")
+        if row["link"]:
+            lines.append(f"   Link: {row['link']}")
+        lines.append("")
+    lines.append("Jobs wali news hai, job opening nahi — apply se pehle official site check karo.")
+    return "\n".join(lines)
+
+
+def whatsapp_chunks(text, size=WHATSAPP_CHUNK):
+    """Briefing ko 1000-char ke tukdo me baanto — WhatsApp pe copy-paste karne ke liye."""
+    chunks, current = [], ""
+    for line in text.split("\n"):
+        if len(current) + len(line) + 1 > size and current:
+            chunks.append(current.strip())
+            current = ""
+        current += line + "\n"
+    if current.strip():
+        chunks.append(current.strip())
+    return chunks
+
+
+def send_telegram(token, chat_id, text):
+    """Telegram Bot API se message bhejo. Token/chat galat ho to error do, crash mat karo."""
+    url = f"https://api.telegram.org/bot{token}/sendMessage"
+    payload = json.dumps({"chat_id": chat_id, "text": text}).encode()
+    req = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"}, method="POST")
+    with urllib.request.urlopen(req, timeout=20) as r:
+        return json.load(r)
+
+
+def log_run(stories, seconds, llm_calls, in_tok, out_tok):
+    try:
+        os.makedirs("logs", exist_ok=True)
+        path = "logs/briefing_log.csv"
+        header = not os.path.exists(path)
+        with open(path, "a", newline="", encoding="utf-8") as f:
+            w = csv.writer(f)
+            if header:
+                w.writerow(["date", "stories", "seconds", "llm_calls", "input_tokens", "output_tokens", "cost_inr_estimate"])
+            cost = round(((in_tok * 0.30 + out_tok * 2.50) / 1_000_000) * 88, 4)
+            w.writerow([time.strftime("%Y-%m-%d %H:%M"), stories, round(seconds, 1), llm_calls, in_tok, out_tok, cost])
+    except Exception:
+        pass
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Morning Briefing — daily sender (Phase 3)")
+    parser.add_argument("--interests", default=",".join(DEFAULT_INTERESTS), help="Comma-separated interests")
+    parser.add_argument("--custom", default="", help="Custom topic, jaise UPSC")
+    parser.add_argument("--size", type=int, default=DEFAULT_SIZE)
+    parser.add_argument("--dry-run", action="store_true", help="Sirf print karo, Telegram pe mat bhejo")
+    parser.add_argument("--send-telegram", action="store_true", help="Telegram pe bhejo")
+    parser.add_argument("--output", default="morning-briefing.txt", help="Briefing txt file ka naam")
+    args = parser.parse_args()
+
+    load_env_file()
+    start = time.time()
+    interests = [s.strip() for s in args.interests.split(",") if s.strip()]
+
+    rows, total, failed = fetch_all_news(interests, args.custom)
+    if not rows:
+        print("Aaj news nahi mili, dobara try karo — sample news nahi dikha rahe.")
+        sys.exit(1)
+    print(f"Research: {len(rows)} stories, {total - failed}/{total} feeds chale.")
+
+    # Guardrail + date filter
+    fresh = []
+    dropped = 0
+    for row in rows:
+        age = age_days(row["date"])
+        if age is not None and age > FRESH_DAYS:
+            dropped += 1
+            continue
+        score, reasons = trust_score(row)
+        row["trust"] = score
+        row["trust_reasons"] = reasons
+        fresh.append(row)
+    if dropped:
+        print(f"Guardrail ne {dropped} purani story hata di.")
+    if not fresh:
+        print("Taazi news nahi mili — aaj briefing nahi banegi.")
+        sys.exit(1)
+
+    # Rank: Jobs upar, Trust se sort, top N
+    fresh.sort(key=lambda r: (10 if r["is_job"] else 0, r["trust"]), reverse=True)
+    picked = fresh[: args.size]
+
+    # Summarize: Gemini ho to, nahi to template
+    api_key = os.environ.get("GEMINI_API_KEY", "")
+    llm_calls = in_tok = out_tok = llm_failed = 0
+    for row in picked:
+        row["hinglish"] = template_summary(row)
+        row["summary_source"] = "template"
+        if api_key:
+            text, i, o = gemini_summarize(row["title"], row["summary_en"], row["category"], api_key)
+            if text:
+                row["hinglish"] = text
+                row["summary_source"] = "gemini"
+                llm_calls += 1
+                in_tok += i
+                out_tok += o
+            else:
+                llm_failed += 1
+    print(f"Gemini: {llm_calls} summary, {llm_failed} fail (template use hua).")
+
+    date_str = time.strftime("%a, %d %b %Y")
+    briefing = format_briefing(picked, date_str)
+
+    with open(args.output, "w", encoding="utf-8") as f:
+        f.write(briefing)
+    print(f"Briefing saved: {args.output}")
+
+    chunks = whatsapp_chunks(briefing)
+    with open("morning-briefing-whatsapp.txt", "w", encoding="utf-8") as f:
+        for i, chunk in enumerate(chunks, 1):
+            f.write(f"--- WhatsApp part {i}/{len(chunks)} ---\n{chunk}\n\n")
+    print(f"WhatsApp-ready: {len(chunks)} parts, morning-briefing-whatsapp.txt me.")
+
+    print("\n" + briefing + "\n")
+
+    if args.send_telegram and not args.dry_run:
+        token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
+        chat_id = os.environ.get("TELEGRAM_CHAT_ID", "")
+        if not token or not chat_id:
+            print("TELEGRAM_BOT_TOKEN ya TELEGRAM_CHAT_ID nahi mila — Telegram pe nahi bheja.")
+            sys.exit(2)
+        try:
+            send_telegram(token, chat_id, briefing)
+            print("Telegram pe bhej diya.")
+        except Exception as e:
+            print(f"Telegram fail hua: {e}")
+            sys.exit(3)
+
+    log_run(len(picked), time.time() - start, llm_calls, in_tok, out_tok)
+    print(f"Done in {round(time.time() - start, 1)}s.")
+
+
+if __name__ == "__main__":
+    main()

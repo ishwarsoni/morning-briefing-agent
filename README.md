@@ -15,6 +15,13 @@ Subah 7 baje ki Hinglish briefing — AI news + Jobs + tere interests, sirf 5 st
 3. **Guardrail Agent** — Trust Score 0-100, sirf last 7 din ki news
 4. **Personalizer Agent** — Jobs ko +10 boost, Trust se rank, top 5
 
+## Phase 3 — Delivery + Scheduling (complete code, 6 Dec 2026; Telegram token baaki)
+- **Daily sender:** `daily_briefing.py` — RSS + Gemini + Guardrail + top 5, Telegram pe bhejta hai, Email format txt + WhatsApp-ready chunks (1000-char parts) file me save karta hai. Dry-run test pass: 30 stories, 5/5 feeds, 13 purani hati, Gemini 5/5, 14.2s.
+- **Auto subah 7 baje:** `.github/workflows/daily-briefing.yml` — roz 01:30 UTC = 07:00 IST, GitHub Actions se chalta hai. Manual run bhi kar sakte ho.
+- **Secrets (GitHub repo Settings > Secrets):** `GEMINI_API_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` — kabhi code me nahi.
+- **Telegram bot banane ke steps:** Telegram me @BotFather ko `/newbot` bhejo, naam do, token milega. Phir apne bot ko koi message bhejo, phir `https://api.telegram.org/bot<TOKEN>/getUpdates` kholo — `chat.id` milega. Dono ko GitHub Secrets me daalo.
+- **WhatsApp:** Full Cloud API nahi — pehle Telegram/Email. WhatsApp-ready text `morning-briefing-whatsapp.txt` me banta hai, copy-paste karke bhej sakte ho.
+
 ## Phase 2 — LLM + Eval + LLMOps (complete, 6 Dec 2026)
 - **LLM:** Gemini `gemini-2.5-flash-lite` (fallback `gemini-3.5-flash-lite`). Note: `gemini-2.5-flash` naye users ko nahi mil raha, isliye lite use kar rahe hain. Key `.env` ya Streamlit secrets se aati hai, kabhi code/GitHub me nahi.
 - **Eval (19 stories, `data/eval_scores.csv`):** 3 sawal — sahi hai? short hai? "Tere liye kyun" line hai? Gemini avg **2.63/3**, template avg **2.16/3**. (Target 20 stories tha, RSS duplicates ki wajah se 19 unique mile — imaandaari se 19 likha hai.)
