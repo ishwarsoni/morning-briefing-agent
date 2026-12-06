@@ -44,6 +44,9 @@ except ImportError:
     yaml = None
 
 
+logger = logging.getLogger("morning-briefing")
+
+
 def setup_logging():
     """Har run ka log logs/daily_briefing.log me + screen pe."""
     os.makedirs("logs", exist_ok=True)
@@ -487,7 +490,8 @@ def telegram_chunks(text, size=None):
 def send_telegram(token, chat_id, text):
     """Telegram Bot API se message bhejo — lambi briefing ho to tukdo me bhejo.
 
-    Token/chat galat ho to error do, crash mat karo.
+    Har chunk 3 baar try karo (5s gap) — network ek baar reset ho to bhi
+    briefing rukegi nahi. Token/chat galat ho to error do, crash mat karo.
     Returns: kitne parts bheje.
     """
     url = f"https://api.telegram.org/bot{token}/sendMessage"
@@ -495,8 +499,19 @@ def send_telegram(token, chat_id, text):
     for chunk in telegram_chunks(text):
         payload = json.dumps({"chat_id": chat_id, "text": chunk}).encode()
         req = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"}, method="POST")
-        with urllib.request.urlopen(req, timeout=30) as r:
-            json.load(r)
+        last_err = None
+        for attempt in range(3):
+            try:
+                with urllib.request.urlopen(req, timeout=30) as r:
+                    json.load(r)
+                last_err = None
+                break
+            except Exception as e:
+                last_err = e
+                logger.warning("Telegram chunk try %s fail: %s", attempt + 1, e)
+                time.sleep(5)
+        if last_err is not None:
+            raise last_err
         sent += 1
         time.sleep(1)  # Telegram rate limit se bachne ke liye 1 second rukho
     return sent

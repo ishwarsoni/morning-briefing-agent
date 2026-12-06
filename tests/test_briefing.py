@@ -154,6 +154,46 @@ def test_order_by_interest_trust_within_category():
     assert picked[0]["title"] == "high"
 
 
+# --- Telegram retry ---
+def test_send_telegram_retries_once_then_succeeds(monkeypatch):
+    calls = {"n": 0}
+
+    class FakeResp:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self):
+            return b'{"ok": true}'
+
+    def fake_urlopen(req, timeout=30):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise ConnectionResetError("Connection reset by peer")
+        return FakeResp()
+
+    monkeypatch.setattr(db.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(db.json, "load", lambda r: {"ok": True})
+    monkeypatch.setattr(db.time, "sleep", lambda s: None)
+    assert db.send_telegram("tok", "123", "hello") == 1
+    assert calls["n"] == 2
+
+
+def test_send_telegram_gives_up_after_3_tries(monkeypatch):
+    def boom(req, timeout=30):
+        raise ConnectionResetError("Connection reset by peer")
+
+    monkeypatch.setattr(db.urllib.request, "urlopen", boom)
+    monkeypatch.setattr(db.time, "sleep", lambda s: None)
+    try:
+        db.send_telegram("tok", "123", "hello")
+        assert False, "should have raised"
+    except ConnectionResetError:
+        pass
+
+
 # --- Short links ---
 def test_shorten_link_leaves_short_urls_alone():
     url = "https://example.com/short"
