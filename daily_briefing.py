@@ -273,13 +273,35 @@ def whatsapp_chunks(text, size=WHATSAPP_CHUNK):
     return chunks
 
 
+def telegram_chunks(text, size=4000):
+    """Telegram ek message me max 4096 chars leta hai — briefing ko line-wise tukdo me baanto."""
+    chunks, current = [], ""
+    for line in text.split("\n"):
+        if len(current) + len(line) + 1 > size and current:
+            chunks.append(current.strip())
+            current = ""
+        current += line + "\n"
+    if current.strip():
+        chunks.append(current.strip())
+    return chunks
+
+
 def send_telegram(token, chat_id, text):
-    """Telegram Bot API se message bhejo. Token/chat galat ho to error do, crash mat karo."""
+    """Telegram Bot API se message bhejo — lambi briefing ho to tukdo me bhejo.
+
+    Token/chat galat ho to error do, crash mat karo.
+    Returns: kitne parts bheje.
+    """
     url = f"https://api.telegram.org/bot{token}/sendMessage"
-    payload = json.dumps({"chat_id": chat_id, "text": text}).encode()
-    req = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"}, method="POST")
-    with urllib.request.urlopen(req, timeout=20) as r:
-        return json.load(r)
+    sent = 0
+    for chunk in telegram_chunks(text):
+        payload = json.dumps({"chat_id": chat_id, "text": chunk}).encode()
+        req = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"}, method="POST")
+        with urllib.request.urlopen(req, timeout=30) as r:
+            json.load(r)
+        sent += 1
+        time.sleep(1)  # Telegram rate limit se bachne ke liye 1 second rukho
+    return sent
 
 
 def log_run(stories, seconds, llm_calls, in_tok, out_tok):
@@ -379,10 +401,14 @@ def main():
             print("TELEGRAM_BOT_TOKEN ya TELEGRAM_CHAT_ID nahi mila — Telegram pe nahi bheja.")
             sys.exit(2)
         try:
-            send_telegram(token, chat_id, briefing)
-            print("Telegram pe bhej diya.")
+            parts = send_telegram(token, chat_id, briefing)
+            print(f"Telegram pe bhej diya ({parts} parts me).")
         except Exception as e:
             print(f"Telegram fail hua: {e}")
+            try:
+                print("Detail:", e.read().decode()[:300])
+            except Exception:
+                pass
             sys.exit(3)
 
     log_run(len(picked), time.time() - start, llm_calls, in_tok, out_tok)
