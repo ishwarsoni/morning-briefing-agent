@@ -289,3 +289,61 @@ def test_fetch_all_news_failed_feed_does_not_crash(monkeypatch):
     rows, total, failed = db.fetch_all_news(["Tech"])
     assert rows == []
     assert failed == total == 1
+
+
+# --- Smart size: sirf sabse important (Trust 90+), count fix nahi ---
+def _imp_rows():
+    return [
+        _row(title="T100-A", category="AI News", trust=100),
+        _row(title="T100-B", category="Jobs", trust=100),
+        _row(title="T95", category="Tech", trust=95),
+        _row(title="T90", category="AI News", trust=90),
+        _row(title="T80", category="Jobs", trust=80),
+        _row(title="T60", category="Tech", trust=60),
+    ]
+
+
+def test_pick_important_rows_keeps_only_high_trust():
+    picked = db.pick_important_rows(_imp_rows(), max_size=10)
+    assert [r["title"] for r in picked] == ["T100-A", "T100-B", "T95", "T90"]
+    assert all(r["trust"] >= 90 for r in picked)
+
+
+def test_pick_important_rows_caps_at_max():
+    rows = [_row(title=f"T{i}", trust=100) for i in range(12)]
+    assert len(db.pick_important_rows(rows, max_size=10)) == 10
+
+
+def test_pick_important_rows_fills_to_min_3():
+    rows = [_row(title="T100", trust=100), _row(title="T80", trust=80), _row(title="T70", trust=70),
+            _row(title="T50", trust=50)]
+    picked = db.pick_important_rows(rows, max_size=10)
+    assert [r["title"] for r in picked] == ["T100", "T80", "T70"]
+
+
+def test_pick_important_rows_empty():
+    assert db.pick_important_rows([], max_size=10) == []
+
+
+def _app_pick_important():
+    """app.py ka pick_important — Streamlit import kiye bina, source se nikaal ke test karo."""
+    import ast
+    import pandas as pd
+    src = Path(__file__).resolve().parent.parent.joinpath("app.py").read_text(encoding="utf-8")
+    tree = ast.parse(src)
+    fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "pick_important")
+    ns = {"pd": pd, "MIN_IMPORTANT_TRUST": 90, "BRIEFING_MIN": 3}
+    exec(compile(ast.Module(body=[fn], type_ignores=[]), "app_pick", "exec"), ns)
+    return ns["pick_important"]
+
+
+def test_app_pick_important_same_rule():
+    import pandas as pd
+    pick = _app_pick_important()
+    df = pd.DataFrame([
+        {"title": "T100", "trust": 100}, {"title": "T95", "trust": 95},
+        {"title": "T80", "trust": 80}, {"title": "T60", "trust": 60},
+    ])
+    out = pick(df, 10)
+    assert list(out["title"]) == ["T100", "T95", "T80"]
+    assert len(pick(df, 10)) == 3  # 2 high-trust + fill 1 = min 3

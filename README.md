@@ -1,6 +1,6 @@
 # Morning Briefing Agent
 
-Subah 7 baje ki briefing — AI news + Jobs + tere interests, sirf 5 stories. Language: Hinglish ya English (default English). 4 agents + Human approval.
+Subah 7 baje ki briefing — AI news + Jobs + tere interests, sirf sabse important stories (3-10, Trust ke hisaab se). Language: Hinglish ya English (default English). 4 agents + Human approval.
 
 **Live:** [Streamlit App](https://morning-briefing-agent.streamlit.app/) · **Telegram bot:** [@morning_briefing_news_agent_bot](https://t.me/morning_briefing_news_agent_bot) · **Repo:** [github.com/ishwarsoni/morning-briefing-agent](https://github.com/ishwarsoni/morning-briefing-agent)
 

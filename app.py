@@ -1,7 +1,8 @@
 """Morning Briefing Agent — v5 (Phase 2: Gemini LLM + Eval + LLMOps).
 
 Kya karta hai:
-  Subah ki briefing — har interest ki real news, Hinglish me, sirf 5 stories.
+  Subah ki briefing — har interest ki real news, Hinglish me, sirf sabse
+  important stories (3-10, Trust Score ke hisaab se — fix count nahi).
   4 agents + Human approval (HIL) + Trust Score + Date filter.
 
 Agents:
@@ -54,9 +55,10 @@ MAX_SUMMARY_CHARS = 220      # RSS description kitna lamba rakhen
 FRESH_DAYS = 7               # Isse purani news briefing me nahi aayegi
 WARNING_DAYS = 3             # Isse purani ho to Trust Score -10
 CACHE_SECONDS = 1800         # 30 minute tak dobara RSS fetch nahi hoga
-BRIEFING_MIN = 5
-BRIEFING_MAX = 10
-DEFAULT_BRIEFING_SIZE = 5
+BRIEFING_MIN = 3            # Kam se kam 3 stories — khali briefing nahi
+BRIEFING_MAX = 10           # Zyada se zyada 10 — sirf sabse important
+DEFAULT_MAX_BRIEFING = 10   # Default: 10 tak, jitni important milen
+MIN_IMPORTANT_TRUST = 90    # Isse kam Trust wali story "most important" nahi
 FEEDS_PER_CATEGORY = 6       # Har feed se kitni stories len
 
 # Phase 2 — Gemini LLM (Din 8-9)
@@ -524,12 +526,29 @@ def rank_stories(df, briefing_size, category_order=None):
     return pd.concat(picked_parts) if picked_parts else ranked.head(0)
 
 
+def pick_important(df, max_size, min_trust=MIN_IMPORTANT_TRUST, min_count=BRIEFING_MIN):
+    """Sirf sabse important stories rakho — count fix nahi, Trust se tay hoga.
+
+    Trust >= min_trust wali sab rakho (max_size tak). Agar aisi kam milen to
+    min_count tak best Trust wali se bhar do. Order wahi rehta hai jo
+    rank_stories ne diya (interest order, phir Trust).
+    """
+    if df.empty:
+        return df
+    keep = df[df["trust"] >= min_trust].head(max_size)
+    if len(keep) >= min_count:
+        return keep
+    rest = df[~df.index.isin(keep.index)].sort_values("trust", ascending=False)
+    fill = rest.head(min_count - len(keep))
+    return pd.concat([keep, fill])
+
+
 # ---------------------------------------------------------------------------
 # UI — Streamlit page
 # ---------------------------------------------------------------------------
 st.set_page_config(page_title="Morning Briefing Agent", layout="centered")
 st.title("Morning Briefing Agent")
-st.write("Subah 7 baje wala briefing — har interest ki news, Hinglish ya English me, sirf 5 stories. Har story 4 agents se guzarti hai, final tabhi hoti hai jab tu approve kare.")
+st.write("Subah 7 baje wala briefing — har interest ki news, Hinglish ya English me, sirf sabse important stories (3 se 10 tak, Trust Score ke hisaab se — fix 5 nahi). Har story 4 agents se guzarti hai, final tabhi hoti hai jab tu approve kare.")
 st.caption("Production level: Real RSS daily, har interest, caching, duplicate hatana, original link. Job wali news real news hai — job opening nahi, apply se pehle official site check karo.")
 
 # --- Input: mode, language, interests, custom topic, size, tasks ---
@@ -580,8 +599,9 @@ custom_topic = st.text_input(
     placeholder="UPSC",
 ).strip()
 
-briefing_size = st.slider(
-    "Briefing me kitni stories ho?", BRIEFING_MIN, BRIEFING_MAX, DEFAULT_BRIEFING_SIZE
+max_briefing = st.slider(
+    "Zyada se zyada kitni stories ho? (sirf sabse important aayengi — Trust 90+)",
+    BRIEFING_MIN, BRIEFING_MAX, DEFAULT_MAX_BRIEFING,
 )
 
 # Phase 2 — LLM on/off. Key na ho to bhi app chalega, template use hoga.
@@ -651,9 +671,10 @@ scores = picked.apply(trust_score, axis=1)
 picked["trust"] = [s[0] for s in scores]
 picked["trust_reasons"] = [s[1] for s in scores]
 
-# --- Agent 4: rank karo — tere chune hue order me ---
+# --- Agent 4: rank karo — tere chune hue order me, phir sirf sabse important rakho ---
 category_order = list(interests) + ([custom_topic] if custom_topic else [])
-picked = rank_stories(picked, briefing_size, category_order)
+picked = rank_stories(picked, max_briefing, category_order)
+picked = pick_important(picked, max_briefing)
 
 # Links chhote karo — Google News ki link 500+ chars ki hoti hai
 if not picked.empty and "link" in picked.columns:

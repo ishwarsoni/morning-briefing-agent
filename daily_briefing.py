@@ -123,7 +123,8 @@ def why_line(category, lang=None):
         return WHY_EN.get(category, "")
     return WHY_FOR_YOU.get(category, "")
 FALLBACK_DEFAULTS = {
-    "fresh_days": 7, "briefing_size": 5, "whatsapp_chunk": 1000,
+    "fresh_days": 7, "briefing_size": 10, "min_trust": 90,
+    "min_briefing_size": 3, "whatsapp_chunk": 1000,
     "telegram_chunk": 4000, "gemini_model": "gemini-2.5-flash-lite",
     "gemini_fallback_model": "gemini-3.5-flash-lite",
 }
@@ -157,7 +158,9 @@ def load_config():
 
 RSS_FEEDS, WHY_FOR_YOU, WHY_EN, CONFIG = load_config()
 FRESH_DAYS = int(CONFIG.get("fresh_days", 7))
-DEFAULT_SIZE = int(CONFIG.get("briefing_size", 5))
+DEFAULT_SIZE = int(CONFIG.get("briefing_size", 10))
+MIN_TRUST = int(CONFIG.get("min_trust", 90))
+MIN_SIZE = int(CONFIG.get("min_briefing_size", 3))
 GEMINI_MODEL = CONFIG.get("gemini_model", "gemini-2.5-flash-lite")
 GEMINI_FALLBACK_MODEL = CONFIG.get("gemini_fallback_model", "gemini-3.5-flash-lite")
 WHATSAPP_CHUNK = int(CONFIG.get("whatsapp_chunk", 1000))
@@ -411,6 +414,24 @@ def order_by_interest(rows, interests, size):
     return picked
 
 
+def pick_important_rows(rows, max_size, min_trust=90, min_count=3):
+    """Sirf sabse important stories — count fix nahi, Trust se tay hoga.
+
+    Trust >= min_trust wali sab rakho (max_size tak). Agar aisi kam milen to
+    min_count tak best Trust wali se bhar do. Order wahi rehta hai jo
+    order_by_interest ne diya (interest order, phir Trust).
+    """
+    if not rows:
+        return []
+    keep = [r for r in rows if r.get("trust", 0) >= min_trust][:max_size]
+    if len(keep) >= min_count:
+        return keep
+    used = {id(r) for r in keep}
+    rest = sorted((r for r in rows if id(r) not in used), key=lambda r: -r.get("trust", 0))
+    keep.extend(rest[:min_count - len(keep)])
+    return keep
+
+
 # --- Delivery ---
 _LINK_CACHE = {}
 
@@ -539,7 +560,8 @@ def main():
     parser.add_argument("--custom", default="", help="Custom topic, jaise UPSC")
     parser.add_argument("--language", default="english", choices=["hinglish", "english"],
                         help="Briefing ki language — Hinglish pehle option hai, default English hai")
-    parser.add_argument("--size", type=int, default=DEFAULT_SIZE)
+    parser.add_argument("--size", type=int, default=DEFAULT_SIZE,
+                        help="Zyada se zyada kitni stories (default 10) — sirf Trust 90+ wali aayengi, kam se kam 3")
     parser.add_argument("--dry-run", action="store_true", help="Sirf print karo, Telegram pe mat bhejo")
     parser.add_argument("--send-telegram", action="store_true", help="Telegram pe bhejo")
     parser.add_argument("--output", default="morning-briefing.txt", help="Briefing txt file ka naam")
@@ -568,9 +590,14 @@ def main():
         print("Taazi news nahi mili — aaj briefing nahi banegi.")
         sys.exit(1)
 
-    # Order: interests ke order me (pehle interest ki news pehle)
+    # Order: interests ke order me (pehle interest ki news pehle),
+    # phir sirf sabse important rakho — count fix nahi, Trust se tay hoga
     all_interests = interests + ([args.custom] if args.custom else [])
     picked = order_by_interest(fresh, all_interests, args.size)
+    before = len(picked)
+    picked = pick_important_rows(picked, args.size, MIN_TRUST, MIN_SIZE)
+    print(f"Most important: {len(picked)} stories (Trust {MIN_TRUST}+, max {args.size}, {before} me se)")
+    logger.info("Important pick: %s/%s stories (Trust %s+)", len(picked), before, MIN_TRUST)
 
     # Links chhote karo — Google News ki link 500+ chars ki hoti hai
     shortened = 0

@@ -5,7 +5,9 @@
 
 defaults:
   fresh_days: 7
-  briefing_size: 5
+  briefing_size: 10
+  min_trust: 90
+  min_briefing_size: 3
   whatsapp_chunk: 1000
   telegram_chunk: 4000
   gemini_model: "gemini-2.5-flash-lite"

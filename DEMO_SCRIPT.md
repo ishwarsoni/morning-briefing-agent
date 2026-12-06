@@ -9,7 +9,7 @@ Total: ~2 minute. Easy Hinglish me bolo, script ko word-to-word mat padho — ap
 
 ## Shot 2 — App kholo (0:20–0:50)
 **Screen:** https://morning-briefing-agent.streamlit.app/ kholo. Interests tick karo: AI News, Jobs, Cricket. Custom me "UPSC" likho. Briefing banao.
-**Bolo:** "Maine Morning Briefing Agent banaya. Apne interests chuno, custom topic bhi daal sakte ho. Ye real RSS se news lata hai, purani news hata deta hai, aur sirf 5 best stories deta hai — har ek ke saath Trust Score."
+**Bolo:** "Maine Morning Briefing Agent banaya. Apne interests chuno, custom topic bhi daal sakte ho. Ye real RSS se news lata hai, purani news hata deta hai, aur sirf sabse important stories deta hai (3-10, fix 5 nahi) — har ek ke saath Trust Score."
 
 ## Shot 3 — Summary + HIL (0:50–1:20)
 **Screen:** Ek story ka 2-line Hinglish summary dikhao, "Tere liye kyun" line dikhao. Approve button dabao, briefing download karo.

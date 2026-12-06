@@ -1,7 +1,7 @@
 # LinkedIn Post — Morning Briefing Agent (draft, post karna tumhara kaam hai)
 
 ## Post
-Subah 7 baje, sirf 5 stories, apni Hinglish me. ☀️
+Subah 7 baje, sirf sabse important stories, apni Hinglish me. ☀️
 
 Maine Morning Briefing Agent banaya — ek multi-agent system jo roz subah meri interests (AI News, Jobs, Cricket...) ki news lata hai, purani aur sensational news hata deta hai, aur 2-line Hinglish summary ke saath Telegram pe bhej deta hai.
 

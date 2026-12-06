@@ -16,7 +16,7 @@ Matlab: ye wahi daily, har-insaan ka issue hai jo user ne bola tha — "regularl
 1. **Research Agent** — interest ke hisab se news chunta hai (AI News, Jobs/Internships, Tech), source aur date check karta hai
 2. **Summarizer Agent** — har story ka 2-line Hinglish summary banata hai, "Tere liye kyun" line ke saath
 3. **Guardrail Agent** — fact-check flag lagata hai: source hai ya nahi, number/date clear hai ya nahi, sensational claim to nahi — aur Trust Score 0-100 deta hai
-4. **Personalizer Agent** — tere interest + aaj ke 3 tasks ke hisab se rank karta hai, sirf 5 stories rakhta hai — "Done for today" wala finish line
+4. **Personalizer Agent** — tere interest + aaj ke 3 tasks ke hisab se rank karta hai, sirf sabse important stories rakhta hai (3-10) — "Done for today" wala finish line
 
 Human approval: har story ke saamne Approve tick hai. Sirf approved stories final briefing me aati hain. Bina approve ke kuch final nahi hota.
 
