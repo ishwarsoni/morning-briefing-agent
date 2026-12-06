@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+.env
+streamlit.log
+streamlit-error.log
+morning-briefing.txt
