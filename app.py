@@ -1,30 +1,30 @@
 """Morning Briefing Agent — v5 (Phase 2: Gemini LLM + Eval + LLMOps).
 
-Kya karta hai:
-  Subah ki briefing — har interest ki real news, Hinglish me, sirf sabse
-  important stories (3-10, Trust Score ke hisaab se — fix count nahi).
+What it does:
+  A 7 AM briefing — real news for every interest, in English or Hinglish,
+  only the most important stories (3-10, ranked by Trust Score, never a fixed count).
   4 agents + Human approval (HIL) + Trust Score + Date filter.
 
 Agents:
-  1. Research Agent    — RSS se news laata hai, duplicate hatata hai
-  2. Summarizer Agent  — 2-line Hinglish summary, Gemini LLM se (key ho to),
-                          nahi to template fallback — app kabhi crash nahi hota
-  3. Guardrail Agent   — Trust Score deta hai, purani news hatata hai
-  4. Personalizer Agent — Jobs ko boost deke rank karta hai, sirf top 5 rakhta hai
+  1. Research Agent    — fetches news from RSS, removes duplicates
+  2. Summarizer Agent  — 2-line summary, Gemini LLM (key available),
+                          template fallback otherwise — the app never crashes
+  3. Guardrail Agent   — assigns a Trust Score, drops old news
+  4. Personalizer Agent — ranks by your interest order, keeps only Trust 90+ stories (3-10)
 
-LLM model: gemini-2.5-flash-lite (test kiya hua, kaam karta hai).
-  gemini-2.5-flash naye users ko nahi mil raha, isliye lite use kar rahe hain.
+LLM model: gemini-2.5-flash-lite (tested, works).
+  gemini-2.5-flash is not available to new users, so lite is used.
   Fallback model: gemini-3.5-flash-lite.
-  Key kahan se aati hai: Streamlit Cloud me st.secrets, local pe .env file.
-  Key kabhi code ya GitHub me nahi hoti.
+  Key source: st.secrets on Streamlit Cloud, .env file locally.
+  The key never appears in code or GitHub.
 
 Run:
   pip install -r requirements.txt
   streamlit run app.py
 
 Note:
-  Jobs wali news real NEWS hai, job opening nahi.
-  Apply karne se pehle hamesha official site check karo.
+  Job news is real NEWS, not a job opening.
+  Always check the official site before applying.
 """
 
 # ---------------------------------------------------------------------------
@@ -548,38 +548,38 @@ def pick_important(df, max_size, min_trust=MIN_IMPORTANT_TRUST, min_count=BRIEFI
 # ---------------------------------------------------------------------------
 st.set_page_config(page_title="Morning Briefing Agent", layout="centered")
 st.title("Morning Briefing Agent")
-st.write("Subah 7 baje wala briefing — har interest ki news, Hinglish ya English me, sirf sabse important stories (3 se 10 tak, Trust Score ke hisaab se — fix 5 nahi). Har story 4 agents se guzarti hai, final tabhi hoti hai jab tu approve kare.")
-st.caption("Production level: Real RSS daily, har interest, caching, duplicate hatana, original link. Job wali news real news hai — job opening nahi, apply se pehle official site check karo.")
+st.write("Your 7 AM briefing — news for every interest, in English or Hinglish, with only the most important stories (3 to 10, ranked by Trust Score, never a fixed 5). Every story passes through 4 agents and becomes final only when you approve it.")
+st.caption("Production grade: live RSS every day, all interests, caching, duplicates removed, original source linked. Job news is real news, not a job opening — always check the official site before applying.")
 
 # --- Input: mode, language, interests, custom topic, size ---
 mode = st.radio(
-    "News kahan se aaye?",
-    ["Real News (RSS, daily)", "Sample Data (seekhne ke liye)"],
+    "Where should the news come from?",
+    ["Real News (RSS, daily)", "Sample Data (for learning)"],
     index=0,
 )
 
 # Language: Hinglish pehle option hai, default English hai (user ko news English me chahiye).
 language_choice = st.selectbox(
-    "Briefing kis language me chahiye?",
+    "Briefing language",
     ["Hinglish", "English"],
     index=1,
 )
 language = "hinglish" if language_choice == "Hinglish" else "english"
 
-st.subheader("Tera interest chuno — jis order me chunega, usi order me news aayegi")
+st.subheader("Choose your interests — stories appear in the order you pick them")
 if "ordered_interests" not in st.session_state:
     st.session_state.ordered_interests = ["AI News", "Jobs", "Tech"]
 remaining = [c for c in ALL_INTERESTS if c not in st.session_state.ordered_interests]
 if remaining:
     col_add, col_btn = st.columns([3, 1])
     with col_add:
-        to_add = st.selectbox("Category jodo", remaining, label_visibility="collapsed")
+        to_add = st.selectbox("Add category", remaining, label_visibility="collapsed")
     with col_btn:
-        if st.button("➕ Jodo"):
+        if st.button("➕ Add"):
             st.session_state.ordered_interests.append(to_add)
             st.rerun()
 else:
-    st.info("Saari 13 categories chun li — koi bachi nahi.")
+    st.info("All 13 categories selected — none left.")
 # Order dikhao + hatao
 for i, cat in enumerate(list(st.session_state.ordered_interests)):
     col_num, col_name, col_x = st.columns([1, 5, 1])
@@ -594,49 +594,49 @@ for i, cat in enumerate(list(st.session_state.ordered_interests)):
 interests = list(st.session_state.ordered_interests)
 
 custom_topic = st.text_input(
-    "Aur koi interest? (jaise: UPSC, Crypto, IPL, Electric Vehicles — ek likho)",
+    "Any other interest? (e.g. UPSC, Crypto, IPL, Electric Vehicles — one only)",
     "",
     placeholder="UPSC",
 ).strip()
 
 max_briefing = st.slider(
-    "Zyada se zyada kitni stories ho? (sirf sabse important aayengi — Trust 90+)",
+    "Maximum stories? (only the most important, Trust 90+)",
     BRIEFING_MIN, BRIEFING_MAX, DEFAULT_MAX_BRIEFING,
 )
 
 # Phase 2 — LLM on/off. Key na ho to bhi app chalega, template use hoga.
 gemini_key = get_gemini_key()
 use_llm = st.checkbox(
-    "LLM summary use karo (Gemini — key ho to, nahi to template)",
+    "Use LLM summaries (Gemini — template fallback if no key)",
     value=True,
-    help="Key Streamlit secrets ya local .env se aati hai. Fail ho to template pe wapas aa jayega.",
+    help="The key comes from Streamlit secrets or a local .env file. Falls back to template if it fails.",
 )
 if use_llm and not gemini_key:
-    st.info("Gemini key nahi mili — template summary use hoga. Key .env ya Streamlit secrets me daalo.")
+    st.info("No Gemini key found — template summaries will be used. Add the key to .env or Streamlit secrets.")
 
 # --- News lao ---
 if mode.startswith("Real"):
     if not interests and not custom_topic:
-        st.warning("Kam se kam 1 interest chuno, ya apna topic likho.")
+        st.warning("Pick at least 1 interest, or enter your own topic.")
         st.stop()
     start = time.time()
-    with st.spinner("Research Agent real RSS se aaj ki news la raha hai..."):
+    with st.spinner("Research Agent is fetching today's news from live RSS..."):
         df, total_feeds, failed_feeds = fetch_all_news(tuple(interests), custom_topic)
     elapsed = round(time.time() - start, 1)
     if df.empty:
-        st.warning("RSS se news nahi mili — internet check karo, ya Sample Data mode use karo.")
+        st.warning("No news from RSS — check your internet connection, or use Sample Data mode.")
         st.stop()
     st.success(
-        f"Research Agent ko {len(df)} real stories mili — "
-        f"{df['source'].nunique()} sources se, {elapsed}s me. "
-        f"Feeds: {total_feeds - failed_feeds}/{total_feeds} chale."
+        f"Research Agent found {len(df)} real stories — "
+        f"from {df['source'].nunique()} sources, in {elapsed}s. "
+        f"Feeds: {total_feeds - failed_feeds}/{total_feeds} working."
     )
     if failed_feeds:
-        st.info(f"{failed_feeds} feed fail hue, baki se news aa gayi — production me ek feed fail hona normal hai, app rukta nahi.")
+        st.info(f"{failed_feeds} feeds failed, the rest delivered news — a failed feed is normal in production, the app keeps running.")
 else:
     df = pd.read_csv("data/sample_news.csv")
     df["link"] = ""
-    st.info("Sample Data mode hai — ye seekhne ke liye hai, real news nahi hai.")
+    st.info("Sample Data mode — for learning only, not real news.")
 
 # --- Agent 1: sirf chune hue interests rakho ---
 def research_filter(row):
@@ -653,7 +653,7 @@ dropped_old = 0
 if mode.startswith("Real") and not picked.empty:
     picked, dropped_old = filter_fresh(picked, FRESH_DAYS)
     if dropped_old:
-        st.info(f"Guardrail ne {dropped_old} purani story hata di (7 din se zyada purani).")
+        st.info(f"Guardrail removed {dropped_old} old stories (older than 7 days).")
 
 # --- Agent 2: template summary banao (LLM fail ho to yehi rahega) ---
 picked["hinglish"] = picked.apply(lambda r: make_summary(r, language), axis=1)
@@ -680,7 +680,7 @@ total_in_tokens = 0
 total_out_tokens = 0
 llm_start = time.time()
 if use_llm and gemini_key and not picked.empty:
-    with st.spinner("Summarizer Agent Gemini se summary bana raha hai..."):
+    with st.spinner("Summarizer Agent is writing summaries with Gemini..."):
         for idx in picked.index:
             text, in_tok, out_tok = gemini_summarize(
                 picked.at[idx, "title"], picked.at[idx, "summary_en"],
@@ -695,9 +695,9 @@ if use_llm and gemini_key and not picked.empty:
             else:
                 llm_failed += 1
     if llm_calls:
-        st.success(f"Gemini se {llm_calls} summary bane — {total_in_tokens + total_out_tokens} tokens, estimate ₹{estimate_cost_inr(total_in_tokens, total_out_tokens)} (free tier me ₹0).")
+        st.success(f"{llm_calls} summaries from Gemini — {total_in_tokens + total_out_tokens} tokens, est. ₹{estimate_cost_inr(total_in_tokens, total_out_tokens)} (₹0 on the free tier).")
     if llm_failed:
-        st.info(f"{llm_failed} story pe LLM fail hua, template summary use hoga — app ruka nahi.")
+        st.info(f"LLM failed on {llm_failed} stories, template summaries used instead — the app kept running.")
 llm_seconds = round(time.time() - llm_start, 1)
 
 # --- LLMOps log: har briefing ka time / tokens / cost ---
@@ -705,7 +705,7 @@ if mode.startswith("Real"):
     log_briefing(len(picked), elapsed + llm_seconds, llm_calls, total_in_tokens, total_out_tokens)
 
 # --- Human approval (HIL): tu approve kare, tabhi final ---
-st.subheader(f"4 agents ne ye {len(picked)} stories chuni — tu approve kare, tabhi final hoga")
+st.subheader(f"4 agents picked these {len(picked)} stories — approve them to make the briefing final")
 approved_titles = []
 approved_rows = []
 
@@ -713,25 +713,25 @@ for _, row in picked.iterrows():
     st.markdown(f"### {row['title']}")
     st.write(f"Category: {row['category']} | Summary: {row.get('summary_source', 'template')}")
     st.write(row["hinglish"])
-    st.write(f"Source: {row['source']} | Date: {row['date'] or 'nahi di'} | Trust Score: {row['trust']}/100")
+    st.write(f"Source: {row['source']} | Date: {row['date'] or 'not given'} | Trust Score: {row['trust']}/100")
     st.write(f"Guardrail: {row['trust_reasons']}")
     if row.get("link"):
-        st.link_button("Original news kholo", row["link"])
+        st.link_button("Open original news", row["link"])
     if row["is_job"] == "Yes":
-        st.warning("Ye jobs se related NEWS hai, job opening nahi — apply karne se pehle official site check karo.")
+        st.warning("This is jobs-related NEWS, not a job opening — check the official site before applying.")
     if row["trust"] < 60:
-        st.error("Low trust hai — approve karne se pehle ek baar khud check kar lo.")
+        st.error("Low trust — please verify it yourself before approving.")
     ok = st.checkbox(f"Approve: {row['title']}", key=f"approve_{row['title']}")
     if ok:
         approved_titles.append(row["title"])
         approved_rows.append(row)
     st.divider()
 
-if st.button("Final briefing banao (sirf approved wali)"):
+if st.button("Build final briefing (approved stories only)"):
     if not approved_titles:
-        st.warning("Koi story approve nahi ki — pehle kam se kam 1 approve karo.")
+        st.warning("No stories approved yet — approve at least 1 first.")
     else:
-        st.subheader("Subah ki final briefing — Done for today")
+        st.subheader("Your final briefing — Done for today")
         st.write(f"{len(approved_titles)} approved stories.")
         briefing_text = f"Morning Briefing — {len(approved_titles)} stories\n\n"
         for title in approved_titles:
@@ -741,21 +741,21 @@ if st.button("Final briefing banao (sirf approved wali)"):
             if row.get("link"):
                 briefing_text += f"  Link: {row['link']}\n"
         st.download_button(
-            "Briefing download karo (.txt)", briefing_text, file_name="morning-briefing.txt"
+            "Download briefing (.txt)", briefing_text, file_name="morning-briefing.txt"
         )
-        st.success("Yehi Human-in-the-Loop hai — agent ne suggest kiya, final tu ne kiya.")
+        st.success("That is Human-in-the-Loop — the agent suggested, you decided.")
 
 # --- Phase 2: LLMOps Dashboard — har briefing ka time / tokens / cost ---
-with st.expander("LLMOps Dashboard — time, tokens aur cost dekho"):
+with st.expander("LLMOps Dashboard — time, tokens and cost"):
     if os.path.exists(LOG_FILE):
         try:
             log_df = pd.read_csv(LOG_FILE)
             st.write(f"Total briefings: {len(log_df)}")
             st.write(f"Total tokens: {int(log_df['input_tokens'].sum() + log_df['output_tokens'].sum())}")
-            st.write(f"Total cost estimate: ₹{round(float(log_df['cost_inr_estimate'].sum()), 4)} (free tier me asli kharcha ₹0)")
+            st.write(f"Total cost estimate: ₹{round(float(log_df['cost_inr_estimate'].sum()), 4)} (actual cost on the free tier: ₹0)")
             st.write(f"Average time per briefing: {round(float(log_df['seconds'].mean()), 1)}s")
             st.dataframe(log_df.tail(10))
         except Exception:
-            st.write("Log padh nahi paya — abhi koi briefing log nahi hai.")
+            st.write("Could not read the log — no briefing logged yet.")
     else:
-        st.write("Abhi koi log nahi hai — pehli briefing bante hi yahan dikhega.")
+        st.write("No logs yet — they will appear here after the first briefing.")
