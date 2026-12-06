@@ -553,12 +553,9 @@ st.title("Morning Briefing Agent")
 st.write("Your 7 AM briefing — news for every interest, in English or Hinglish, with only the most important stories (3 to 10, ranked by Trust Score, never a fixed 5). Every story passes through 4 agents and becomes final only when you approve it.")
 st.caption("Production grade: live RSS every day, all interests, caching, duplicates removed, original source linked. Job news is real news, not a job opening — always check the official site before applying.")
 
-# --- Input: mode, language, interests, custom topic, size ---
-mode = st.radio(
-    "Where should the news come from?",
-    ["Real News (RSS, daily)", "Sample Data (for learning)"],
-    index=0,
-)
+# --- Input: language, interests, custom topic, size ---
+# News hamesha Real News (live RSS) se aati hai — Sample Data ka option hataya
+# (user: sirf real news chahiye, sample ka koi matlab nahi).
 
 # Language: Hinglish pehle option hai, default English hai (user ko news English me chahiye).
 language_choice = st.selectbox(
@@ -616,29 +613,24 @@ use_llm = st.checkbox(
 if use_llm and not gemini_key:
     st.info("No Gemini key found — template summaries will be used. Add the key to .env or Streamlit secrets.")
 
-# --- News lao ---
-if mode.startswith("Real"):
-    if not interests and not custom_topic:
-        st.warning("Pick at least 1 interest, or enter your own topic.")
-        st.stop()
-    start = time.time()
-    with st.spinner("Research Agent is fetching today's news from live RSS..."):
-        df, total_feeds, failed_feeds = fetch_all_news(tuple(interests), custom_topic)
-    elapsed = round(time.time() - start, 1)
-    if df.empty:
-        st.warning("No news from RSS — check your internet connection, or use Sample Data mode.")
-        st.stop()
-    st.success(
-        f"Research Agent found {len(df)} real stories — "
-        f"from {df['source'].nunique()} sources, in {elapsed}s. "
-        f"Feeds: {total_feeds - failed_feeds}/{total_feeds} working."
-    )
-    if failed_feeds:
-        st.info(f"{failed_feeds} feeds failed, the rest delivered news — a failed feed is normal in production, the app keeps running.")
-else:
-    df = pd.read_csv("data/sample_news.csv")
-    df["link"] = ""
-    st.info("Sample Data mode — for learning only, not real news.")
+# --- News lao: hamesha live RSS se ---
+if not interests and not custom_topic:
+    st.warning("Pick at least 1 interest, or enter your own topic.")
+    st.stop()
+start = time.time()
+with st.spinner("Research Agent is fetching today's news from live RSS..."):
+    df, total_feeds, failed_feeds = fetch_all_news(tuple(interests), custom_topic)
+elapsed = round(time.time() - start, 1)
+if df.empty:
+    st.warning("No news from RSS — check your internet connection.")
+    st.stop()
+st.success(
+    f"Research Agent found {len(df)} real stories — "
+    f"from {df['source'].nunique()} sources, in {elapsed}s. "
+    f"Feeds: {total_feeds - failed_feeds}/{total_feeds} working."
+)
+if failed_feeds:
+    st.info(f"{failed_feeds} feeds failed, the rest delivered news — a failed feed is normal in production, the app keeps running.")
 
 # --- Agent 1: sirf chune hue interests rakho ---
 def research_filter(row):
@@ -650,9 +642,9 @@ def research_filter(row):
 
 picked = df[df.apply(research_filter, axis=1)].copy()
 
-# --- Guardrail: purani news hatao (Real mode me hi) ---
+# --- Guardrail: purani news hatao ---
 dropped_old = 0
-if mode.startswith("Real") and not picked.empty:
+if not picked.empty:
     picked, dropped_old = filter_fresh(picked, FRESH_DAYS)
     if dropped_old:
         st.info(f"Guardrail removed {dropped_old} old stories (older than 7 days).")
@@ -703,8 +695,7 @@ if use_llm and gemini_key and not picked.empty:
 llm_seconds = round(time.time() - llm_start, 1)
 
 # --- LLMOps log: har briefing ka time / tokens / cost ---
-if mode.startswith("Real"):
-    log_briefing(len(picked), elapsed + llm_seconds, llm_calls, total_in_tokens, total_out_tokens)
+log_briefing(len(picked), elapsed + llm_seconds, llm_calls, total_in_tokens, total_out_tokens)
 
 # --- Human approval (HIL): tu approve kare, tabhi final ---
 st.subheader(f"4 agents picked these {len(picked)} stories — approve them to make the briefing final")
