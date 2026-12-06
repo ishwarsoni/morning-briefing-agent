@@ -551,7 +551,7 @@ st.title("Morning Briefing Agent")
 st.write("Subah 7 baje wala briefing — har interest ki news, Hinglish ya English me, sirf sabse important stories (3 se 10 tak, Trust Score ke hisaab se — fix 5 nahi). Har story 4 agents se guzarti hai, final tabhi hoti hai jab tu approve kare.")
 st.caption("Production level: Real RSS daily, har interest, caching, duplicate hatana, original link. Job wali news real news hai — job opening nahi, apply se pehle official site check karo.")
 
-# --- Input: mode, language, interests, custom topic, size, tasks ---
+# --- Input: mode, language, interests, custom topic, size ---
 mode = st.radio(
     "News kahan se aaye?",
     ["Real News (RSS, daily)", "Sample Data (seekhne ke liye)"],
@@ -613,13 +613,6 @@ use_llm = st.checkbox(
 )
 if use_llm and not gemini_key:
     st.info("Gemini key nahi mili — template summary use hoga. Key .env ya Streamlit secrets me daalo.")
-
-tasks = st.text_area(
-    "Aaj ke 3 tasks (ek line me ek)",
-    "Bits AI Lab joining — Mon 7 Dec\nPortfolio push check karna\nDay 1 Python programs bhej ne hain",
-    height=80,
-)
-task_list = [t.strip() for t in tasks.splitlines() if t.strip()]
 
 # --- News lao ---
 if mode.startswith("Real"):
@@ -711,11 +704,6 @@ llm_seconds = round(time.time() - llm_start, 1)
 if mode.startswith("Real"):
     log_briefing(len(picked), elapsed + llm_seconds, llm_calls, total_in_tokens, total_out_tokens)
 
-# --- Aaj ke tasks dikhao ---
-st.subheader("Aaj ka plan")
-for task in task_list[:3]:
-    st.write("- " + task)
-
 # --- Human approval (HIL): tu approve kare, tabhi final ---
 st.subheader(f"4 agents ne ye {len(picked)} stories chuni — tu approve kare, tabhi final hoga")
 approved_titles = []
@@ -744,8 +732,8 @@ if st.button("Final briefing banao (sirf approved wali)"):
         st.warning("Koi story approve nahi ki — pehle kam se kam 1 approve karo.")
     else:
         st.subheader("Subah ki final briefing — Done for today")
-        st.write(f"{len(approved_titles)} approved stories. Aaj ke tasks: {', '.join(task_list[:3])}")
-        briefing_text = f"Morning Briefing — {len(approved_titles)} stories\nAaj ke tasks: {', '.join(task_list[:3])}\n\n"
+        st.write(f"{len(approved_titles)} approved stories.")
+        briefing_text = f"Morning Briefing — {len(approved_titles)} stories\n\n"
         for title in approved_titles:
             st.write("- " + title)
             briefing_text += f"- {title}\n"

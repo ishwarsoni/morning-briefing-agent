@@ -7,7 +7,6 @@ Subah 7 baje ki briefing — AI news + Jobs + tere interests, sirf sabse importa
 ## Kyun alag hai?
 - **Hinglish briefing** — TLDR, Rundown, Brief.news, Particle, Briefly me kisi me nahi
 - **India jobs track** — jobs se related news, opening ho to official site check karke apply karo
-- **News + Tasks** — briefing me aaj ke 3 tasks bhi
 - **Human-in-the-Loop** — agent suggest karta hai, final tu approve karta hai
 - **Guardrail + Trust Score** — source, date, link, sensational claim aur purani news check
 
