@@ -120,6 +120,40 @@ def test_config_why_en_present():
     assert len(db.WHY_EN) == 13
 
 
+# --- Interest order ---
+def _orow(cat, trust=100, title="t"):
+    return {"title": title, "category": cat, "source": "S", "date": "",
+            "summary_en": "s", "why": "", "is_job": cat == "Jobs",
+            "link": "", "trust": trust}
+
+
+def test_order_by_interest_first_interest_first():
+    rows = [_orow("Bollywood"), _orow("AI News"), _orow("Bollywood"), _orow("AI News")]
+    picked = db.order_by_interest(rows, ["AI News", "Bollywood"], 4)
+    assert [r["category"] for r in picked] == ["AI News", "AI News", "Bollywood", "Bollywood"]
+
+
+def test_order_by_interest_quota_split():
+    rows = [_orow("AI News", title=f"a{i}") for i in range(5)] + [_orow("Bollywood", title=f"b{i}") for i in range(5)]
+    picked = db.order_by_interest(rows, ["AI News", "Bollywood"], 5)
+    cats = [r["category"] for r in picked]
+    assert cats == ["AI News", "AI News", "AI News", "Bollywood", "Bollywood"]
+
+
+def test_order_by_interest_fills_leftover():
+    rows = [_orow("AI News")] + [_orow("Bollywood", title=f"b{i}") for i in range(5)]
+    picked = db.order_by_interest(rows, ["AI News", "Bollywood"], 5)
+    assert len(picked) == 5
+    assert picked[0]["category"] == "AI News"
+    assert all(r["category"] == "Bollywood" for r in picked[1:])
+
+
+def test_order_by_interest_trust_within_category():
+    rows = [_orow("AI News", trust=60, title="low"), _orow("AI News", trust=100, title="high")]
+    picked = db.order_by_interest(rows, ["AI News"], 2)
+    assert picked[0]["title"] == "high"
+
+
 # --- Short links ---
 def test_shorten_link_leaves_short_urls_alone():
     url = "https://example.com/short"

@@ -488,14 +488,40 @@ def trust_score(row):
 # ---------------------------------------------------------------------------
 # Agent 4 — Personalizer Agent: rank karo, sirf top stories rakho
 # ---------------------------------------------------------------------------
-def rank_stories(df, briefing_size):
-    """Jobs ko +10 boost do, phir Trust Score se sort karo, top N rakho."""
+def rank_stories(df, briefing_size, category_order=None):
+    """Tune jis order me interests chune, usi order me news do.
+
+    Har category ko briefing_size ka hissa milta hai (pehli categories ko
+    extra jab divide na ho), har category ke andar Trust Score se sort.
+    Koi category kam stories de to bachi jagah dusri categories se bhar do.
+    category_order na ho to purana behaviour: Jobs boost + Trust sort.
+    """
+    if df.empty:
+        return df
+    if not category_order:
+        ranked = df.copy()
+        ranked["rank_boost"] = ranked["is_job"].apply(lambda x: 10 if x == "Yes" else 0)
+        return ranked.sort_values(["rank_boost", "trust"], ascending=[False, False]).head(briefing_size)
     ranked = df.copy()
-    ranked["rank_boost"] = ranked["is_job"].apply(lambda x: 10 if x == "Yes" else 0)
-    ranked = ranked.sort_values(
-        ["rank_boost", "trust"], ascending=[False, False]
-    ).head(briefing_size)
-    return ranked
+    order = {c: i for i, c in enumerate(category_order)}
+    ranked["cat_order"] = ranked["category"].map(order).fillna(99)
+    ranked = ranked.sort_values(["cat_order", "trust"], ascending=[True, False])
+    cats = [c for c in category_order if c in set(ranked["category"])]
+    if not cats:
+        return ranked.head(briefing_size)
+    base, extra = divmod(briefing_size, len(cats))
+    picked_parts, used_idx = [], set()
+    for i, cat in enumerate(cats):
+        quota = base + (1 if i < extra else 0)
+        part = ranked[ranked["category"] == cat].head(quota)
+        picked_parts.append(part)
+        used_idx.update(part.index.tolist())
+    # Bachi jagah bharo — category order me, jo stories bachi hain unse
+    total = sum(len(p) for p in picked_parts)
+    if total < briefing_size:
+        rest = ranked[~ranked.index.isin(used_idx)].head(briefing_size - total)
+        picked_parts.append(rest)
+    return pd.concat(picked_parts) if picked_parts else ranked.head(0)
 
 
 # ---------------------------------------------------------------------------
@@ -521,12 +547,32 @@ language_choice = st.selectbox(
 )
 language = "hinglish" if language_choice == "Hinglish" else "english"
 
-st.subheader("Tera interest chuno — har interest par news milegi")
-interests = st.multiselect(
-    "Kya chahiye subah? (ek se zyada chuno)",
-    ALL_INTERESTS,
-    default=["AI News", "Jobs", "Tech"],
-)
+st.subheader("Tera interest chuno — jis order me chunega, usi order me news aayegi")
+if "ordered_interests" not in st.session_state:
+    st.session_state.ordered_interests = ["AI News", "Jobs", "Tech"]
+remaining = [c for c in ALL_INTERESTS if c not in st.session_state.ordered_interests]
+if remaining:
+    col_add, col_btn = st.columns([3, 1])
+    with col_add:
+        to_add = st.selectbox("Category jodo", remaining, label_visibility="collapsed")
+    with col_btn:
+        if st.button("➕ Jodo"):
+            st.session_state.ordered_interests.append(to_add)
+            st.rerun()
+else:
+    st.info("Saari 13 categories chun li — koi bachi nahi.")
+# Order dikhao + hatao
+for i, cat in enumerate(list(st.session_state.ordered_interests)):
+    col_num, col_name, col_x = st.columns([1, 5, 1])
+    with col_num:
+        st.write(f"{i + 1}.")
+    with col_name:
+        st.write(cat)
+    with col_x:
+        if st.button("❌", key=f"rm_{cat}"):
+            st.session_state.ordered_interests.remove(cat)
+            st.rerun()
+interests = list(st.session_state.ordered_interests)
 
 custom_topic = st.text_input(
     "Aur koi interest? (jaise: UPSC, Crypto, IPL, Electric Vehicles — ek likho)",
@@ -605,8 +651,9 @@ scores = picked.apply(trust_score, axis=1)
 picked["trust"] = [s[0] for s in scores]
 picked["trust_reasons"] = [s[1] for s in scores]
 
-# --- Agent 4: rank karo ---
-picked = rank_stories(picked, briefing_size)
+# --- Agent 4: rank karo — tere chune hue order me ---
+category_order = list(interests) + ([custom_topic] if custom_topic else [])
+picked = rank_stories(picked, briefing_size, category_order)
 
 # Links chhote karo — Google News ki link 500+ chars ki hoti hai
 if not picked.empty and "link" in picked.columns:

@@ -372,6 +372,42 @@ def gemini_summarize(title, summary_en, category, api_key, lang=None):
     return None, 0, 0
 
 
+# --- Ordering: interests ke order me stories ---
+def order_by_interest(rows, interests, size):
+    """Rows ko interests ke order me lagao — pehle interest ki news pehle.
+
+    Har interest ko size ka hissa milta hai (pehle interests ko extra jab
+    divide na ho), har interest ke andar Trust Score se sort. Koi interest
+    kam stories de to bachi jagah dusre interests se bhar do.
+    """
+    if not rows:
+        return []
+    order = {c: i for i, c in enumerate(interests)}
+    ranked = sorted(rows, key=lambda r: (order.get(r["category"], 99), -r.get("trust", 0)))
+    cats = [c for c in interests if any(r["category"] == c for r in ranked)]
+    if not cats:
+        return ranked[:size]
+    base, extra = divmod(size, len(cats))
+    picked, used = [], set()
+    for i, cat in enumerate(cats):
+        quota = base + (1 if i < extra else 0)
+        for row in ranked:
+            if quota == 0:
+                break
+            if row["category"] == cat and id(row) not in used:
+                picked.append(row)
+                used.add(id(row))
+                quota -= 1
+    if len(picked) < size:
+        for row in ranked:
+            if len(picked) >= size:
+                break
+            if id(row) not in used:
+                picked.append(row)
+                used.add(id(row))
+    return picked
+
+
 # --- Delivery ---
 _LINK_CACHE = {}
 
@@ -517,9 +553,9 @@ def main():
         print("Taazi news nahi mili — aaj briefing nahi banegi.")
         sys.exit(1)
 
-    # Rank: Jobs upar, Trust se sort, top N
-    fresh.sort(key=lambda r: (10 if r["is_job"] else 0, r["trust"]), reverse=True)
-    picked = fresh[: args.size]
+    # Order: interests ke order me (pehle interest ki news pehle)
+    all_interests = interests + ([args.custom] if args.custom else [])
+    picked = order_by_interest(fresh, all_interests, args.size)
 
     # Links chhote karo — Google News ki link 500+ chars ki hoti hai
     shortened = 0
