@@ -384,6 +384,30 @@ def gemini_summarize(title, summary_en, category, api_key, language="english"):
     return None, 0, 0
 
 
+@st.cache_data(ttl=86400, show_spinner=False)
+def short_link(url):
+    """Lambi link ko chhota karo — pehle v.gd, phir tinyurl, dono free, koi key nahi.
+
+    Chhoti link waise hi rehti hai, shortener fail ho to original link wapas.
+    1 din ke liye cache hoti hai, taaki har click pe dobara na bane.
+    """
+    if not url or len(url) <= 80:
+        return url
+    for api in [
+        "https://v.gd/create.php?format=simple&url=" + urllib.parse.quote(url, safe=""),
+        "https://tinyurl.com/api-create.php?url=" + urllib.parse.quote(url, safe=""),
+    ]:
+        try:
+            request = urllib.request.Request(api, headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(request, timeout=8) as response:
+                candidate = response.read().decode().strip()
+            if candidate.startswith("http") and len(candidate) < len(url):
+                return candidate
+        except Exception:
+            continue
+    return url
+
+
 def estimate_cost_inr(input_tokens, output_tokens):
     """Paid rate se estimate nikalo. Free tier me asli kharcha ₹0 hai — ye sirf estimate hai."""
     usd = (input_tokens * GEMINI_INPUT_USD_PER_M + output_tokens * GEMINI_OUTPUT_USD_PER_M) / 1_000_000
@@ -583,6 +607,10 @@ picked["trust_reasons"] = [s[1] for s in scores]
 
 # --- Agent 4: rank karo ---
 picked = rank_stories(picked, briefing_size)
+
+# Links chhote karo — Google News ki link 500+ chars ki hoti hai
+if not picked.empty and "link" in picked.columns:
+    picked["link"] = picked["link"].apply(short_link)
 
 # --- Phase 2: top stories pe Gemini LLM summary (sirf top N, token bachane ke liye) ---
 llm_calls = 0

@@ -373,6 +373,37 @@ def gemini_summarize(title, summary_en, category, api_key, lang=None):
 
 
 # --- Delivery ---
+_LINK_CACHE = {}
+
+
+def shorten_link(url):
+    """Lambi link ko chhota karo — pehle v.gd, phir tinyurl, dono free, koi key nahi.
+
+    Chhoti link (80 chars ya kam) ko waise hi rehne do. Shortener fail ho to
+    original link wapas do — briefing kabhi link ke bina nahi rukegi.
+    """
+    if not url or len(url) <= 80:
+        return url
+    if url in _LINK_CACHE:
+        return _LINK_CACHE[url]
+    short = url
+    for api in [
+        "https://v.gd/create.php?format=simple&url=" + urllib.parse.quote(url, safe=""),
+        "https://tinyurl.com/api-create.php?url=" + urllib.parse.quote(url, safe=""),
+    ]:
+        try:
+            req = urllib.request.Request(api, headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(req, timeout=8) as r:
+                candidate = r.read().decode().strip()
+            if candidate.startswith("http") and len(candidate) < len(url):
+                short = candidate
+                break
+        except Exception:
+            continue
+    _LINK_CACHE[url] = short
+    return short
+
+
 def format_briefing(picked, date_str, lang=None):
     lang = lang or LANGUAGE
     en = lang == "english"
@@ -489,6 +520,18 @@ def main():
     # Rank: Jobs upar, Trust se sort, top N
     fresh.sort(key=lambda r: (10 if r["is_job"] else 0, r["trust"]), reverse=True)
     picked = fresh[: args.size]
+
+    # Links chhote karo — Google News ki link 500+ chars ki hoti hai
+    shortened = 0
+    for row in picked:
+        new_link = shorten_link(row["link"])
+        if new_link != row["link"]:
+            row["link_long"] = row["link"]
+            row["link"] = new_link
+            shortened += 1
+    if shortened:
+        print(f"Links short kiye: {shortened}/{len(picked)}")
+        logger.info("Links shortened: %s/%s", shortened, len(picked))
 
     # Summarize: Gemini ho to, nahi to template
     api_key = os.environ.get("GEMINI_API_KEY", "")

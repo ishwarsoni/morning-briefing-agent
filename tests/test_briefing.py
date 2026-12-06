@@ -120,6 +120,41 @@ def test_config_why_en_present():
     assert len(db.WHY_EN) == 13
 
 
+# --- Short links ---
+def test_shorten_link_leaves_short_urls_alone():
+    url = "https://example.com/short"
+    assert db.shorten_link(url) == url
+
+
+def test_shorten_link_uses_shortener(monkeypatch):
+    long_url = "https://news.google.com/rss/articles/" + "x" * 200
+
+    class FakeResp:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self):
+            return b"https://v.gd/AbCdEf"
+
+    monkeypatch.setattr(db.urllib.request, "urlopen", lambda req, timeout=8: FakeResp())
+    db._LINK_CACHE.clear()
+    assert db.shorten_link(long_url) == "https://v.gd/AbCdEf"
+
+
+def test_shorten_link_falls_back_to_original(monkeypatch):
+    long_url = "https://news.google.com/rss/articles/" + "y" * 200
+
+    def boom(req, timeout=8):
+        raise RuntimeError("shortener down")
+
+    monkeypatch.setattr(db.urllib.request, "urlopen", boom)
+    db._LINK_CACHE.clear()
+    assert db.shorten_link(long_url) == long_url
+
+
 # --- Config ---
 def test_config_has_13_interests():
     assert len(db.RSS_FEEDS) == 13
