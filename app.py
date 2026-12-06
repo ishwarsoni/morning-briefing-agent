@@ -514,7 +514,7 @@ mode = st.radio(
 )
 
 # Language: Hinglish pehle option hai, default English hai (user ko news English me chahiye).
-language_choice = st.radio(
+language_choice = st.selectbox(
     "Briefing kis language me chahiye?",
     ["Hinglish", "English"],
     index=1,
