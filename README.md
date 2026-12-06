@@ -11,9 +11,14 @@ Subah 7 baje ki Hinglish briefing — AI news + Jobs + tere interests, sirf 5 st
 
 ## Agents
 1. **Research Agent** — Google News RSS (free, no API key), duplicate hatata hai, 30 min caching
-2. **Summarizer Agent** — 2-line Hinglish summary (abhi template, aage Gemini LLM)
+2. **Summarizer Agent** — 2-line Hinglish summary, Gemini LLM se (key ho to), nahi to template fallback
 3. **Guardrail Agent** — Trust Score 0-100, sirf last 7 din ki news
 4. **Personalizer Agent** — Jobs ko +10 boost, Trust se rank, top 5
+
+## Phase 2 — LLM + Eval + LLMOps (complete, 6 Dec 2026)
+- **LLM:** Gemini `gemini-2.5-flash-lite` (fallback `gemini-3.5-flash-lite`). Note: `gemini-2.5-flash` naye users ko nahi mil raha, isliye lite use kar rahe hain. Key `.env` ya Streamlit secrets se aati hai, kabhi code/GitHub me nahi.
+- **Eval (19 stories, `data/eval_scores.csv`):** 3 sawal — sahi hai? short hai? "Tere liye kyun" line hai? Gemini avg **2.63/3**, template avg **2.16/3**. (Target 20 stories tha, RSS duplicates ki wajah se 19 unique mile — imaandaari se 19 likha hai.)
+- **LLMOps Dashboard:** App me expander — har briefing ka time, tokens, cost estimate (free tier me ₹0). Log: `logs/briefing_log.csv`.
 
 ## Chalao (local)
 ```bash

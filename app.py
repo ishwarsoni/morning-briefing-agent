@@ -1,4 +1,4 @@
-"""Morning Briefing Agent — v4 Clean (Production MVP).
+"""Morning Briefing Agent — v5 (Phase 2: Gemini LLM + Eval + LLMOps).
 
 Kya karta hai:
   Subah ki briefing — har interest ki real news, Hinglish me, sirf 5 stories.
@@ -6,9 +6,16 @@ Kya karta hai:
 
 Agents:
   1. Research Agent    — RSS se news laata hai, duplicate hatata hai
-  2. Summarizer Agent  — 2-line Hinglish summary banata hai (abhi template, aage LLM)
+  2. Summarizer Agent  — 2-line Hinglish summary, Gemini LLM se (key ho to),
+                          nahi to template fallback — app kabhi crash nahi hota
   3. Guardrail Agent   — Trust Score deta hai, purani news hatata hai
   4. Personalizer Agent — Jobs ko boost deke rank karta hai, sirf top 5 rakhta hai
+
+LLM model: gemini-2.5-flash-lite (test kiya hua, kaam karta hai).
+  gemini-2.5-flash naye users ko nahi mil raha, isliye lite use kar rahe hain.
+  Fallback model: gemini-3.5-flash-lite.
+  Key kahan se aati hai: Streamlit Cloud me st.secrets, local pe .env file.
+  Key kabhi code ya GitHub me nahi hoti.
 
 Run:
   pip install -r requirements.txt
@@ -22,6 +29,8 @@ Note:
 # ---------------------------------------------------------------------------
 # Imports
 # ---------------------------------------------------------------------------
+import json
+import os
 import re
 import time
 import urllib.parse
@@ -49,6 +58,14 @@ BRIEFING_MIN = 5
 BRIEFING_MAX = 10
 DEFAULT_BRIEFING_SIZE = 5
 FEEDS_PER_CATEGORY = 6       # Har feed se kitni stories len
+
+# Phase 2 — Gemini LLM (Din 8-9)
+GEMINI_MODEL = "gemini-2.5-flash-lite"          # Test kiya: kaam karta hai
+GEMINI_FALLBACK_MODEL = "gemini-3.5-flash-lite"  # Pehla fail ho to ye try karo
+GEMINI_INPUT_USD_PER_M = 0.30   # Estimate ke liye upper-bound rate
+GEMINI_OUTPUT_USD_PER_M = 2.50  # Free tier me asli kharcha ₹0 hai
+USD_TO_INR = 88
+LOG_FILE = "logs/briefing_log.csv"
 
 
 # ---------------------------------------------------------------------------
@@ -250,8 +267,107 @@ def filter_fresh(df, max_days=FRESH_DAYS):
 # Agent 2 — Summarizer Agent: 2-line Hinglish summary
 # ---------------------------------------------------------------------------
 def make_hinglish_summary(row):
-    """Summary + 'Tere liye kyun' jod do. Abhi template hai, aage LLM aayega."""
+    """Template summary: Summary + 'Tere liye kyun' jod do. LLM fail ho to yehi use hota hai."""
     return f"{row['summary_en']} {row['why_for_you']}"
+
+
+def load_env_file():
+    """Local .env file se key padho (agar ho). Koi nayi library nahi chahiye.
+
+    .env file git me nahi jati (.gitignore me hai), isliye key safe rehti hai.
+    """
+    env_path = ".env"
+    if not os.path.exists(env_path):
+        return
+    try:
+        with open(env_path, encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                key, value = line.split("=", 1)
+                os.environ.setdefault(key.strip(), value.strip())
+    except Exception:
+        pass
+
+
+def get_gemini_key():
+    """Key kahan se aayegi, order me: Streamlit secrets, phir .env, phir environment.
+
+    Key kabhi code me hardcoded nahi hoti.
+    """
+    load_env_file()
+    try:
+        key = st.secrets.get("GEMINI_API_KEY", "")
+        if key:
+            return str(key)
+    except Exception:
+        pass
+    return os.environ.get("GEMINI_API_KEY", "")
+
+
+def gemini_summarize(title, summary_en, category, api_key):
+    """Gemini se 2-line Hinglish summary banao.
+
+    Returns: (text, input_tokens, output_tokens) — fail ho to (None, 0, 0).
+    Model pehle gemini-2.5-flash-lite, fail ho to gemini-3.5-flash-lite try karo.
+    """
+    if not api_key:
+        return None, 0, 0
+    prompt = (
+        f"Is news ko 2 lines me easy Hinglish me summarize karo. "
+        f"Pehli line: kya hua (number/date ho to likho). "
+        f"Dusri line: 'Tere liye kyun:' se shuru karo, ek {category} me interested "
+        f"AI Engineer Intern ke liye kyun kaam ki hai. "
+        f"Jhooth mat likho, sirf di hui info use karo.\n\n"
+        f"Title: {title}\nSummary: {summary_en}"
+    )
+    payload = json.dumps({
+        "contents": [{"parts": [{"text": prompt}]}],
+        "generationConfig": {"temperature": 0.3, "maxOutputTokens": 200},
+    }).encode()
+    for model in [GEMINI_MODEL, GEMINI_FALLBACK_MODEL]:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+        request = urllib.request.Request(
+            url, data=payload,
+            headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=20) as response:
+                data = json.load(response)
+                text = data["candidates"][0]["content"]["parts"][0]["text"].strip()
+                usage = data.get("usageMetadata", {})
+                return text, int(usage.get("promptTokenCount", 0)), int(usage.get("candidatesTokenCount", 0))
+        except Exception:
+            continue
+    return None, 0, 0
+
+
+def estimate_cost_inr(input_tokens, output_tokens):
+    """Paid rate se estimate nikalo. Free tier me asli kharcha ₹0 hai — ye sirf estimate hai."""
+    usd = (input_tokens * GEMINI_INPUT_USD_PER_M + output_tokens * GEMINI_OUTPUT_USD_PER_M) / 1_000_000
+    return round(usd * USD_TO_INR, 4)
+
+
+def log_briefing(stories, seconds, llm_calls, input_tokens, output_tokens):
+    """Har briefing ka log rakho — LLMOps dashboard isi se banta hai."""
+    try:
+        os.makedirs("logs", exist_ok=True)
+        row = {
+            "date": time.strftime("%Y-%m-%d %H:%M"),
+            "stories": stories,
+            "seconds": round(seconds, 1),
+            "llm_calls": llm_calls,
+            "input_tokens": input_tokens,
+            "output_tokens": output_tokens,
+            "cost_inr_estimate": estimate_cost_inr(input_tokens, output_tokens),
+        }
+        df_log = pd.DataFrame([row])
+        header = not os.path.exists(LOG_FILE)
+        df_log.to_csv(LOG_FILE, mode="a", header=header, index=False)
+    except Exception:
+        pass
 
 
 # ---------------------------------------------------------------------------
@@ -350,6 +466,16 @@ briefing_size = st.slider(
     "Briefing me kitni stories ho?", BRIEFING_MIN, BRIEFING_MAX, DEFAULT_BRIEFING_SIZE
 )
 
+# Phase 2 — LLM on/off. Key na ho to bhi app chalega, template use hoga.
+gemini_key = get_gemini_key()
+use_llm = st.checkbox(
+    "LLM summary use karo (Gemini — key ho to, nahi to template)",
+    value=True,
+    help="Key Streamlit secrets ya local .env se aati hai. Fail ho to template pe wapas aa jayega.",
+)
+if use_llm and not gemini_key:
+    st.info("Gemini key nahi mili — template summary use hoga. Key .env ya Streamlit secrets me daalo.")
+
 tasks = st.text_area(
     "Aaj ke 3 tasks (ek line me ek)",
     "Bits AI Lab joining — Mon 7 Dec\nPortfolio push check karna\nDay 1 Python programs bhej ne hain",
@@ -398,8 +524,9 @@ if mode.startswith("Real") and not picked.empty:
     if dropped_old:
         st.info(f"Guardrail ne {dropped_old} purani story hata di (7 din se zyada purani).")
 
-# --- Agent 2: summary banao ---
+# --- Agent 2: template summary banao (LLM fail ho to yehi rahega) ---
 picked["hinglish"] = picked.apply(make_hinglish_summary, axis=1)
+picked["summary_source"] = "template"
 
 # --- Agent 3: Trust Score lagao ---
 scores = picked.apply(trust_score, axis=1)
@@ -408,6 +535,37 @@ picked["trust_reasons"] = [s[1] for s in scores]
 
 # --- Agent 4: rank karo ---
 picked = rank_stories(picked, briefing_size)
+
+# --- Phase 2: top stories pe Gemini LLM summary (sirf top N, token bachane ke liye) ---
+llm_calls = 0
+llm_failed = 0
+total_in_tokens = 0
+total_out_tokens = 0
+llm_start = time.time()
+if use_llm and gemini_key and not picked.empty:
+    with st.spinner("Summarizer Agent Gemini se summary bana raha hai..."):
+        for idx in picked.index:
+            text, in_tok, out_tok = gemini_summarize(
+                picked.at[idx, "title"], picked.at[idx, "summary_en"],
+                picked.at[idx, "category"], gemini_key,
+            )
+            if text:
+                picked.at[idx, "hinglish"] = text
+                picked.at[idx, "summary_source"] = "gemini"
+                llm_calls += 1
+                total_in_tokens += in_tok
+                total_out_tokens += out_tok
+            else:
+                llm_failed += 1
+    if llm_calls:
+        st.success(f"Gemini se {llm_calls} summary bane — {total_in_tokens + total_out_tokens} tokens, estimate ₹{estimate_cost_inr(total_in_tokens, total_out_tokens)} (free tier me ₹0).")
+    if llm_failed:
+        st.info(f"{llm_failed} story pe LLM fail hua, template summary use hoga — app ruka nahi.")
+llm_seconds = round(time.time() - llm_start, 1)
+
+# --- LLMOps log: har briefing ka time / tokens / cost ---
+if mode.startswith("Real"):
+    log_briefing(len(picked), elapsed + llm_seconds, llm_calls, total_in_tokens, total_out_tokens)
 
 # --- Aaj ke tasks dikhao ---
 st.subheader("Aaj ka plan")
@@ -421,7 +579,7 @@ approved_rows = []
 
 for _, row in picked.iterrows():
     st.markdown(f"### {row['title']}")
-    st.write(f"Category: {row['category']}")
+    st.write(f"Category: {row['category']} | Summary: {row.get('summary_source', 'template')}")
     st.write(row["hinglish"])
     st.write(f"Source: {row['source']} | Date: {row['date'] or 'nahi di'} | Trust Score: {row['trust']}/100")
     st.write(f"Guardrail: {row['trust_reasons']}")
@@ -454,3 +612,18 @@ if st.button("Final briefing banao (sirf approved wali)"):
             "Briefing download karo (.txt)", briefing_text, file_name="morning-briefing.txt"
         )
         st.success("Yehi Human-in-the-Loop hai — agent ne suggest kiya, final tu ne kiya.")
+
+# --- Phase 2: LLMOps Dashboard — har briefing ka time / tokens / cost ---
+with st.expander("LLMOps Dashboard — time, tokens aur cost dekho"):
+    if os.path.exists(LOG_FILE):
+        try:
+            log_df = pd.read_csv(LOG_FILE)
+            st.write(f"Total briefings: {len(log_df)}")
+            st.write(f"Total tokens: {int(log_df['input_tokens'].sum() + log_df['output_tokens'].sum())}")
+            st.write(f"Total cost estimate: ₹{round(float(log_df['cost_inr_estimate'].sum()), 4)} (free tier me asli kharcha ₹0)")
+            st.write(f"Average time per briefing: {round(float(log_df['seconds'].mean()), 1)}s")
+            st.dataframe(log_df.tail(10))
+        except Exception:
+            st.write("Log padh nahi paya — abhi koi briefing log nahi hai.")
+    else:
+        st.write("Abhi koi log nahi hai — pehli briefing bante hi yahan dikhega.")
