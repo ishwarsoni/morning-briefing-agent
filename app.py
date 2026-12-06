@@ -439,7 +439,7 @@ def log_briefing(stories, seconds, llm_calls, input_tokens, output_tokens):
 # ---------------------------------------------------------------------------
 # Agent 3 — Guardrail Agent: Trust Score
 # ---------------------------------------------------------------------------
-def trust_score(row):
+def trust_score(row, language="hinglish"):
     """Trust Score 0-100 do, aur har katauti ki wajah batao.
 
     Rules:
@@ -449,40 +449,42 @@ def trust_score(row):
       Sensational  -> -30
       3-7 din purani -> -10
       7+ din purani  -> -25
+    Reasons UI language me aate hain (English default UI ke liye English).
     """
     score = 100
     reasons = []
+    en = language == "english"
 
     if str(row["has_source"]).strip().lower() != "yes":
         score -= 30
-        reasons.append("Source nahi hai (-30)")
+        reasons.append("No source (-30)" if en else "Source nahi hai (-30)")
 
     if str(row["has_date"]).strip().lower() != "yes":
         score -= 20
-        reasons.append("Date nahi hai (-20)")
+        reasons.append("No date (-20)" if en else "Date nahi hai (-20)")
     else:
         age = age_in_days(row.get("date", ""))
         if age is None:
             score -= 10
-            reasons.append("Date samajh nahi aayi (-10)")
+            reasons.append("Date not understood (-10)" if en else "Date samajh nahi aayi (-10)")
         elif age > FRESH_DAYS:
             score -= 25
-            reasons.append(f"Purani news hai — {int(age)} din purani (-25)")
+            reasons.append(f"Old news — {int(age)} days old (-25)" if en else f"Purani news hai — {int(age)} din purani (-25)")
         elif age > WARNING_DAYS:
             score -= 10
-            reasons.append(f"{int(age)} din purani hai (-10)")
+            reasons.append(f"{int(age)} days old (-10)" if en else f"{int(age)} din purani hai (-10)")
 
     if not str(row.get("link", "")).strip():
         score -= 10
-        reasons.append("Original link nahi hai (-10)")
+        reasons.append("No original link (-10)" if en else "Original link nahi hai (-10)")
 
     title = str(row["title"]).lower()
     if any(word in title for word in SENSATIONAL_WORDS):
         score -= 30
-        reasons.append("Sensational claim lagta hai (-30)")
+        reasons.append("Looks like a sensational claim (-30)" if en else "Sensational claim lagta hai (-30)")
 
     if not reasons:
-        reasons.append("Source + date + link hain, claim normal hai")
+        reasons.append("Source + date + link present, claim looks normal" if en else "Source + date + link hain, claim normal hai")
 
     return max(score, 0), ", ".join(reasons)
 
@@ -660,7 +662,7 @@ picked["hinglish"] = picked.apply(lambda r: make_summary(r, language), axis=1)
 picked["summary_source"] = "template"
 
 # --- Agent 3: Trust Score lagao ---
-scores = picked.apply(trust_score, axis=1)
+scores = picked.apply(lambda r: trust_score(r, language), axis=1)
 picked["trust"] = [s[0] for s in scores]
 picked["trust_reasons"] = [s[1] for s in scores]
 
