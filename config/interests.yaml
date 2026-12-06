@@ -1,0 +1,68 @@
+# Morning Briefing Agent — Config (Phase 4)
+# Interests, RSS search queries aur "Tere liye kyun" lines yahan se aati hain.
+# Code me kuch hardcode nahi — naya interest add karna ho to yahan ek block daal do.
+# Keys kabhi yahan mat likho — wo .env / GitHub Secrets me rehte hain.
+
+defaults:
+  fresh_days: 7
+  briefing_size: 5
+  whatsapp_chunk: 1000
+  telegram_chunk: 4000
+  gemini_model: "gemini-2.5-flash-lite"
+  gemini_fallback_model: "gemini-3.5-flash-lite"
+
+interests:
+  AI News:
+    queries:
+      - "artificial intelligence"
+      - "AI agents LLM"
+    why: "Tere liye kyun: OncoLink aur interview me kaam aayega."
+  Jobs:
+    queries:
+      - "AI Engineer jobs India"
+      - "AI internship India 2026"
+    why: "Tere liye kyun: AI Engineer / Intern role se related news hai — opening ho to official site pe check karke apply karna."
+  Tech:
+    queries:
+      - "technology India"
+    why: "Tere liye kyun: Roz ka tech update hai, jo kaam ko easy ya automate kar sakta hai."
+  Startups:
+    queries:
+      - "Indian startups funding"
+    why: "Tere liye kyun: Startup me kya problem hai, aur AI se kya solve ho raha hai."
+  Finance:
+    queries:
+      - "Indian stock market"
+    why: "Tere liye kyun: Market aur paise se related update hai."
+  Cricket:
+    queries:
+      - "cricket India"
+    why: "Tere liye kyun: Cricket ka update hai."
+  Sports:
+    queries:
+      - "sports India"
+    why: "Tere liye kyun: Sports ka update hai."
+  Bollywood:
+    queries:
+      - "Bollywood"
+    why: "Tere liye kyun: Entertainment ka update hai."
+  Politics:
+    queries:
+      - "India politics"
+    why: "Tere liye kyun: India ki badi khabar hai."
+  World:
+    queries:
+      - "world news"
+    why: "Tere liye kyun: Duniya ki badi khabar hai."
+  Science:
+    queries:
+      - "science news"
+    why: "Tere liye kyun: Science ka naya update hai."
+  Health:
+    queries:
+      - "health news India"
+    why: "Tere liye kyun: Health se related update hai."
+  Education:
+    queries:
+      - "education India exams"
+    why: "Tere liye kyun: Exams / education se related update hai."

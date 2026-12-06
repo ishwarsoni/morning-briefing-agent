@@ -23,6 +23,7 @@ GitHub Actions me yehi script roz subah chalta hai.
 import argparse
 import csv
 import json
+import logging
 import os
 import re
 import sys
@@ -30,17 +31,30 @@ import time
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 
 # --- Constants ---
-FRESH_DAYS = 7
 MAX_SUMMARY_CHARS = 220
-DEFAULT_SIZE = 5
-GEMINI_MODEL = "gemini-2.5-flash-lite"
-GEMINI_FALLBACK_MODEL = "gemini-3.5-flash-lite"
-WHATSAPP_CHUNK = 1000
-
 DEFAULT_INTERESTS = ["AI News", "Jobs", "Tech"]
+
+try:
+    import yaml  # PyYAML — requirements.txt me hai
+except ImportError:
+    yaml = None
+
+
+def setup_logging():
+    """Har run ka log logs/daily_briefing.log me + screen pe."""
+    os.makedirs("logs", exist_ok=True)
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(message)s",
+        datefmt="%Y-%m-%d %H:%M:%S",
+        handlers=[logging.FileHandler("logs/daily_briefing.log", encoding="utf-8"),
+                  logging.StreamHandler(sys.stdout)],
+    )
+    return logging.getLogger("morning-briefing")
 
 
 def gn_url(query):
@@ -48,23 +62,24 @@ def gn_url(query):
     return f"https://news.google.com/rss/search?q={q}&hl=en-IN&gl=IN&ceid=IN:en"
 
 
-RSS_FEEDS = {
-    "AI News": [gn_url("artificial intelligence"), gn_url("AI agents LLM")],
-    "Jobs": [gn_url("AI Engineer jobs India"), gn_url("AI internship India 2026")],
-    "Tech": [gn_url("technology India")],
-    "Startups": [gn_url("Indian startups funding")],
-    "Finance": [gn_url("Indian stock market")],
-    "Cricket": [gn_url("cricket India")],
-    "Sports": [gn_url("sports India")],
-    "Bollywood": [gn_url("Bollywood")],
-    "Politics": [gn_url("India politics")],
-    "World": [gn_url("world news")],
-    "Science": [gn_url("science news")],
-    "Health": [gn_url("health news India")],
-    "Education": [gn_url("education India exams")],
+# Fallback — sirf tab use hota hai jab config file ya PyYAML na mile.
+# Normal case me config/interests.yaml se load hota hai.
+FALLBACK_FEEDS = {
+    "AI News": ["artificial intelligence", "AI agents LLM"],
+    "Jobs": ["AI Engineer jobs India", "AI internship India 2026"],
+    "Tech": ["technology India"],
+    "Startups": ["Indian startups funding"],
+    "Finance": ["Indian stock market"],
+    "Cricket": ["cricket India"],
+    "Sports": ["sports India"],
+    "Bollywood": ["Bollywood"],
+    "Politics": ["India politics"],
+    "World": ["world news"],
+    "Science": ["science news"],
+    "Health": ["health news India"],
+    "Education": ["education India exams"],
 }
-
-WHY_FOR_YOU = {
+FALLBACK_WHY = {
     "AI News": "Tere liye kyun: OncoLink aur interview me kaam aayega.",
     "Jobs": "Tere liye kyun: AI Engineer / Intern role se related news hai — opening ho to official site pe check karke apply karna.",
     "Tech": "Tere liye kyun: Roz ka tech update hai, jo kaam ko easy ya automate kar sakta hai.",
@@ -79,6 +94,43 @@ WHY_FOR_YOU = {
     "Health": "Tere liye kyun: Health se related update hai.",
     "Education": "Tere liye kyun: Exams / education se related update hai.",
 }
+FALLBACK_DEFAULTS = {
+    "fresh_days": 7, "briefing_size": 5, "whatsapp_chunk": 1000,
+    "telegram_chunk": 4000, "gemini_model": "gemini-2.5-flash-lite",
+    "gemini_fallback_model": "gemini-3.5-flash-lite",
+}
+
+
+def load_config():
+    """config/interests.yaml padho. Na mile ya PyYAML na ho to fallback use karo.
+
+    Returns: (feeds {category: [rss_url, ...]}, why {category: line}, defaults dict)
+    """
+    defaults = dict(FALLBACK_DEFAULTS)
+    feeds = {cat: [gn_url(q) for q in qs] for cat, qs in FALLBACK_FEEDS.items()}
+    why = dict(FALLBACK_WHY)
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "config", "interests.yaml")
+    if yaml is None or not os.path.exists(path):
+        return feeds, why, defaults
+    try:
+        with open(path, encoding="utf-8") as f:
+            cfg = yaml.safe_load(f) or {}
+        defaults.update(cfg.get("defaults", {}) or {})
+        for cat, info in (cfg.get("interests", {}) or {}).items():
+            feeds[cat] = [gn_url(q) for q in info.get("queries", [])]
+            why[cat] = info.get("why", "")
+        return feeds, why, defaults
+    except Exception:
+        return feeds, why, defaults
+
+
+RSS_FEEDS, WHY_FOR_YOU, CONFIG = load_config()
+FRESH_DAYS = int(CONFIG.get("fresh_days", 7))
+DEFAULT_SIZE = int(CONFIG.get("briefing_size", 5))
+GEMINI_MODEL = CONFIG.get("gemini_model", "gemini-2.5-flash-lite")
+GEMINI_FALLBACK_MODEL = CONFIG.get("gemini_fallback_model", "gemini-3.5-flash-lite")
+WHATSAPP_CHUNK = int(CONFIG.get("whatsapp_chunk", 1000))
+TELEGRAM_CHUNK = int(CONFIG.get("telegram_chunk", 4000))
 
 SENSATIONAL = ["breaking!!", "replace all", "tomorrow!!!", "shocking", "you won't believe"]
 
@@ -140,24 +192,37 @@ def fetch_one_feed(feed_url):
     return out
 
 
+def fetch_one_feed_retry(feed_url):
+    """Ek feed lao, 2 baar retry ke saath. Fail ho to khaali list do."""
+    for attempt in range(3):  # pehli try + 2 retry
+        try:
+            return fetch_one_feed(feed_url), False
+        except Exception:
+            if attempt == 2:
+                return [], True
+            time.sleep(2)
+    return [], True
+
+
 def fetch_all_news(interests, custom=""):
-    """RSS se news lao. Har feed pe 2 baar retry karo. Fail feed pe ruko mat."""
-    rows, seen, failed, total = [], set(), 0, 0
+    """RSS se news lao — saare feeds ek saath (parallel), taaki 13 interests bhi fast aayein.
+
+    Har feed pe 2 baar retry karo. Fail feed pe ruko mat.
+    Returns: (rows, total_feeds, failed_feeds)
+    """
     feeds = {cat: RSS_FEEDS.get(cat, []) for cat in interests}
     if custom:
         feeds[custom] = [gn_url(custom)]
-    for category, urls in feeds.items():
-        for feed_url in urls:
-            total += 1
-            entries = []
-            for attempt in range(3):  # pehli try + 2 retry
-                try:
-                    entries = fetch_one_feed(feed_url)
-                    break
-                except Exception:
-                    if attempt == 2:
-                        failed += 1
-                    time.sleep(2)
+    jobs = [(category, url) for category, urls in feeds.items() for url in urls]
+    total = len(jobs)
+    rows, seen, failed = [], set(), 0
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        future_map = {pool.submit(fetch_one_feed_retry, url): (cat, url) for cat, url in jobs}
+        for future in as_completed(future_map):
+            category, _url = future_map[future]
+            entries, is_failed = future.result()
+            if is_failed:
+                failed += 1
             for entry in entries:
                 title = (entry.get("title") or "").strip()
                 if not title or title in seen:
@@ -179,6 +244,24 @@ def fetch_all_news(interests, custom=""):
 
 
 # --- Guardrail ---
+def filter_fresh(rows):
+    """Sirf last 7 din ki news rakho, Trust Score lagao.
+
+    Returns: (fresh_rows, dropped_count)
+    """
+    fresh, dropped = [], 0
+    for row in rows:
+        age = age_days(row["date"])
+        if age is not None and age > FRESH_DAYS:
+            dropped += 1
+            continue
+        score, reasons = trust_score(row)
+        row["trust"] = score
+        row["trust_reasons"] = reasons
+        fresh.append(row)
+    return fresh, dropped
+
+
 def trust_score(row):
     score, reasons = 100, []
     if not row["source"]:
@@ -273,8 +356,9 @@ def whatsapp_chunks(text, size=WHATSAPP_CHUNK):
     return chunks
 
 
-def telegram_chunks(text, size=4000):
+def telegram_chunks(text, size=None):
     """Telegram ek message me max 4096 chars leta hai — briefing ko line-wise tukdo me baanto."""
+    size = size or TELEGRAM_CHUNK
     chunks, current = [], ""
     for line in text.split("\n"):
         if len(current) + len(line) + 1 > size and current:
@@ -320,7 +404,8 @@ def log_run(stories, seconds, llm_calls, in_tok, out_tok):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Morning Briefing — daily sender (Phase 3)")
+    logger = setup_logging()
+    parser = argparse.ArgumentParser(description="Morning Briefing — daily sender (Phase 3+4)")
     parser.add_argument("--interests", default=",".join(DEFAULT_INTERESTS), help="Comma-separated interests")
     parser.add_argument("--custom", default="", help="Custom topic, jaise UPSC")
     parser.add_argument("--size", type=int, default=DEFAULT_SIZE)
@@ -332,27 +417,20 @@ def main():
     load_env_file()
     start = time.time()
     interests = [s.strip() for s in args.interests.split(",") if s.strip()]
+    logger.info("Run shuru — interests: %s, custom: %s", interests, args.custom or "-")
 
     rows, total, failed = fetch_all_news(interests, args.custom)
+    logger.info("Fetch: %s stories, %s/%s feeds ok, %s fail", len(rows), total - failed, total, failed)
     if not rows:
         print("Aaj news nahi mili, dobara try karo — sample news nahi dikha rahe.")
         sys.exit(1)
     print(f"Research: {len(rows)} stories, {total - failed}/{total} feeds chale.")
 
     # Guardrail + date filter
-    fresh = []
-    dropped = 0
-    for row in rows:
-        age = age_days(row["date"])
-        if age is not None and age > FRESH_DAYS:
-            dropped += 1
-            continue
-        score, reasons = trust_score(row)
-        row["trust"] = score
-        row["trust_reasons"] = reasons
-        fresh.append(row)
+    fresh, dropped = filter_fresh(rows)
     if dropped:
         print(f"Guardrail ne {dropped} purani story hata di.")
+    logger.info("Guardrail: %s purani hati, %s taazi bachi", dropped, len(fresh))
     if not fresh:
         print("Taazi news nahi mili — aaj briefing nahi banegi.")
         sys.exit(1)
@@ -412,6 +490,7 @@ def main():
             sys.exit(3)
 
     log_run(len(picked), time.time() - start, llm_calls, in_tok, out_tok)
+    logger.info("Done — %s stories, %s LLM calls, %s sec", len(picked), llm_calls, round(time.time() - start, 1))
     print(f"Done in {round(time.time() - start, 1)}s.")
 
 

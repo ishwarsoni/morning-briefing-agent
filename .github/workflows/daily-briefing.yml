@@ -18,6 +18,12 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Dependencies lagao (PyYAML — config file ke liye)
+        run: pip install pyyaml
+
+      - name: Tests chalao
+        run: python3 -m pytest tests/ -q
+
       - name: Briefing banao aur Telegram pe bhejo
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -34,3 +40,4 @@ jobs:
             morning-briefing.txt
             morning-briefing-whatsapp.txt
             logs/briefing_log.csv
+            logs/daily_briefing.log

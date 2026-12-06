@@ -15,6 +15,13 @@ Subah 7 baje ki Hinglish briefing — AI news + Jobs + tere interests, sirf 5 st
 3. **Guardrail Agent** — Trust Score 0-100, sirf last 7 din ki news
 4. **Personalizer Agent** — Jobs ko +10 boost, Trust se rank, top 5
 
+## Phase 4 — Hardening (complete, 6 Dec 2026)
+- **Config:** `config/interests.yaml` — 13 interests, RSS queries aur "Tere liye kyun" lines ab code se bahar. Naya interest add karna ho to yaml me ek block daal do. Keys kabhi yaml me nahi.
+- **Tests:** `tests/test_briefing.py` — 18 unit tests, har agent ke alag (Research mock, Guardrail, Summarizer, Config, Delivery). Run: `python3 -m pytest tests/ -q` → 18 passed. GitHub Actions me bhi har run se pehle tests chalte hain.
+- **Performance:** Parallel fetch — 13 interests, 15 feeds, 89 stories, **3.2s** (target ≤10s).
+- **Logging:** Har run `logs/daily_briefing.log` me (fetch counts, guardrail, Telegram parts, time) + `logs/briefing_log.csv` me cost log.
+- **Security check:** `.env` git-ignored aur untracked hai, sirf `.env.example` tracked hai. Git history me Gemini key / Telegram token / bot ID ka koi trace nahi (git log -S scan, 0 matches).
+
 ## Phase 3 — Delivery + Scheduling (complete code, 6 Dec 2026; Telegram token baaki)
 - **Daily sender:** `daily_briefing.py` — RSS + Gemini + Guardrail + top 5, Telegram pe bhejta hai, Email format txt + WhatsApp-ready chunks (1000-char parts) file me save karta hai. Dry-run test pass: 30 stories, 5/5 feeds, 13 purani hati, Gemini 5/5, 14.2s.
 - **Auto subah 7 baje:** `.github/workflows/daily-briefing.yml` — roz 01:30 UTC = 07:00 IST, GitHub Actions se chalta hai. Manual run bhi kar sakte ho.

@@ -1,0 +1,146 @@
+"""Unit tests — har agent ka alag test (Phase 4).
+
+Network nahi chahiye (fetch ko mock karte hain).
+Run: python3 -m pytest tests/ -q
+"""
+import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import daily_briefing as db  # noqa: E402
+
+
+def _row(**kw):
+    r = {
+        "title": "AI jobs boom in India",
+        "category": "AI News",
+        "source": "The Hindu",
+        "date": (datetime.now(timezone.utc) - timedelta(hours=5)).strftime("%a, %d %b %Y %H:%M:%S GMT"),
+        "summary_en": "Indian graduates ke liye AI jobs badh rahi hain.",
+        "why": "Tere liye kyun: Interview me kaam aayega.",
+        "is_job": False,
+        "link": "https://example.com/ai-jobs",
+    }
+    r.update(kw)
+    return r
+
+
+# --- Helpers ---
+def test_clean_text_strips_html():
+    assert db.clean_text("<p>Hello <b>world</b></p>") == "Hello world"
+
+
+def test_age_days_recent():
+    recent = (datetime.now(timezone.utc) - timedelta(hours=5)).strftime("%a, %d %b %Y %H:%M:%S GMT")
+    assert 0 <= db.age_days(recent) < 1
+
+
+def test_age_days_old():
+    old = (datetime.now(timezone.utc) - timedelta(days=107)).strftime("%a, %d %b %Y %H:%M:%S GMT")
+    assert db.age_days(old) > 100
+
+
+def test_age_days_bad_date():
+    assert db.age_days("kuch bhi") is None
+
+
+# --- Guardrail ---
+def test_trust_score_full_info_is_100():
+    score, _ = db.trust_score(_row())
+    assert score == 100
+
+
+def test_trust_score_no_source_minus_30():
+    score, reasons = db.trust_score(_row(source=""))
+    assert score == 70
+    assert "Source" in reasons
+
+
+def test_trust_score_old_news_minus_25():
+    old = (datetime.now(timezone.utc) - timedelta(days=10)).strftime("%a, %d %b %Y %H:%M:%S GMT")
+    score, _ = db.trust_score(_row(date=old))
+    assert score == 75
+
+
+def test_trust_score_sensational_minus_30():
+    score, _ = db.trust_score(_row(title="SHOCKING AI news you won't believe"))
+    assert score == 70
+
+
+def test_filter_fresh_drops_old():
+    old = (datetime.now(timezone.utc) - timedelta(days=107)).strftime("%a, %d %b %Y %H:%M:%S GMT")
+    fresh, dropped = db.filter_fresh([_row(), _row(date=old, title="Old story")])
+    assert dropped == 1
+    assert len(fresh) == 1
+    assert fresh[0]["trust"] == 100
+
+
+# --- Summarizer ---
+def test_template_summary_has_why_line():
+    s = db.template_summary(_row())
+    assert "Tere liye kyun:" in s
+    assert "AI jobs" in s
+
+
+# --- Config ---
+def test_config_has_13_interests():
+    assert len(db.RSS_FEEDS) == 13
+    assert "AI News" in db.RSS_FEEDS and "Cricket" in db.RSS_FEEDS
+
+
+def test_config_ai_news_has_two_queries():
+    assert len(db.RSS_FEEDS["AI News"]) == 2
+
+
+def test_config_why_lines_present():
+    assert db.WHY_FOR_YOU["Jobs"].startswith("Tere liye kyun:")
+
+
+# --- Delivery ---
+def test_format_briefing_contains_titles_and_trust():
+    picked = [_row(hinglish="Line 1. Tere liye kyun: kaam aayega.", trust=100)]
+    text = db.format_briefing(picked, "Sun, 06 Dec 2026")
+    assert "AI jobs boom" in text
+    assert "Trust: 100/100" in text
+    assert "Sun, 06 Dec 2026" in text
+
+
+def test_whatsapp_chunks_each_under_1000():
+    long_text = "\n".join(f"Line {i} " + "x" * 100 for i in range(50))
+    chunks = db.whatsapp_chunks(long_text)
+    assert all(len(c) <= 1000 for c in chunks)
+    assert len(chunks) > 1
+    assert "Line 0" in chunks[0] and "Line 49" in chunks[-1]
+
+
+def test_telegram_chunks_each_under_4000():
+    long_text = "\n".join(f"Line {i} " + "y" * 200 for i in range(50))
+    chunks = db.telegram_chunks(long_text)
+    assert all(len(c) <= 4000 for c in chunks)
+    assert len(chunks) > 1
+
+
+# --- Research (mocked, no network) ---
+def test_fetch_all_news_dedup_and_shape(monkeypatch):
+    fake = [
+        {"title": "Story A", "link": "https://a.com", "published": "", "summary": "<p>A</p>", "source": "Src"},
+        {"title": "Story A", "link": "https://a.com", "published": "", "summary": "<p>A</p>", "source": "Src"},
+        {"title": "Story B", "link": "https://b.com", "published": "", "summary": "B", "source": ""},
+    ]
+    monkeypatch.setattr(db, "fetch_one_feed", lambda url: fake)
+    rows, total, failed = db.fetch_all_news(["AI News", "Jobs"])
+    assert total == 4  # AI News 2 feeds + Jobs 2 feeds
+    assert failed == 0
+    assert len(rows) == 2  # duplicate title hata di
+    assert {r["title"] for r in rows} == {"Story A", "Story B"}
+
+
+def test_fetch_all_news_failed_feed_does_not_crash(monkeypatch):
+    def boom(url):
+        raise RuntimeError("network down")
+    monkeypatch.setattr(db, "fetch_one_feed", boom)
+    rows, total, failed = db.fetch_all_news(["Tech"])
+    assert rows == []
+    assert failed == total == 1
