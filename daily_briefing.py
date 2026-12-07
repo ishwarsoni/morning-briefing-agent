@@ -3,7 +3,7 @@
 Subah 7 baje auto chalta hai (GitHub Actions, roz 01:30 UTC = 07:00 IST).
 Kaam:
   1. Real RSS se news lao (retry 2 baar, fail ho to "news nahi mili" — sample mat dikhao)
-  2. Gemini se 2-line Hinglish summary (key ho to, nahi to template)
+  2. Gemini se 3-4 line Hinglish summary (key ho to, nahi to template)
   3. Guardrail: Trust Score, sirf last 7 din ki news
   4. Top 5 chun ke briefing banao
   5. Telegram pe bhejo (free), Email format + WhatsApp-ready chunks file me save karo
@@ -35,7 +35,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 
 # --- Constants ---
-MAX_SUMMARY_CHARS = 220
+MAX_SUMMARY_CHARS = 400
 DEFAULT_INTERESTS = ["AI News", "Jobs", "Tech"]
 
 try:
@@ -341,25 +341,25 @@ def gemini_summarize(title, summary_en, category, api_key, lang=None):
     lang = lang or LANGUAGE
     if lang == "english":
         prompt = (
-            "Summarize this news in EXACTLY 2 lines in simple English. "
-            "Line 1: what happened (include numbers/dates if any). "
-            "Line 2: start EXACTLY with 'Why it matters for you: ' and write why it matters "
+            "Summarize this news in 3-4 lines in simple English. "
+            "Lines 1-2: what happened, with key details (include numbers/dates if any). "
+            "Last 1-2 lines: start EXACTLY with 'Why it matters for you: ' and write why it matters "
             f"for an AI Engineer Intern interested in {category}. "
             "Do not invent anything, use only the given info.\n\n"
             f"Title: {title}\nSummary: {summary_en}"
         )
     else:
         prompt = (
-            "Is news ko EXACTLY 2 lines me easy Hinglish me summarize karo. "
-            "Line 1: kya hua (number/date ho to likho). "
-            "Line 2: EXACTLY 'Tere liye kyun: ' se shuru karo, aur ek "
+            "Is news ko 3-4 lines me easy Hinglish me summarize karo. "
+            "Lines 1-2: kya hua, detail ke saath (number/date ho to likho). "
+            "Aakhri 1-2 lines: EXACTLY 'Tere liye kyun: ' se shuru karo, aur ek "
             f"{category} me interested AI Engineer Intern ke liye kyun kaam ki hai, ye likho. "
             "Jhooth mat likho, sirf di hui info use karo.\n\n"
             f"Title: {title}\nSummary: {summary_en}"
         )
     payload = json.dumps({
         "contents": [{"parts": [{"text": prompt}]}],
-        "generationConfig": {"temperature": 0.3, "maxOutputTokens": 200},
+        "generationConfig": {"temperature": 0.3, "maxOutputTokens": 350},
     }).encode()
     for model in [GEMINI_MODEL, GEMINI_FALLBACK_MODEL]:
         req = urllib.request.Request(
