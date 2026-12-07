@@ -19,7 +19,7 @@ jobs:
           python-version: "3.12"
 
       - name: Dependencies lagao (PyYAML — config file ke liye, pytest — tests ke liye)
-        run: pip install pyyaml pytest
+        run: pip install pyyaml pytest pandas
 
       - name: Tests chalao
         run: python3 -m pytest tests/ -q
