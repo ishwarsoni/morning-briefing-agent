@@ -3,7 +3,7 @@
 What it does:
   A 7 AM briefing — real news for every interest, in English or Hinglish,
   only the most important stories (3-10, ranked by Trust Score, never a fixed count).
-  4 agents + Human approval (HIL) + Trust Score + Date filter.
+  4 agents + Trust Score + Date filter. Fully automated — no human approval needed.
 
 Agents:
   1. Research Agent    — fetches news from RSS, removes duplicates
@@ -567,7 +567,7 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 st.title("Morning Briefing Agent")
-st.write("Your 7 AM briefing — news for every interest, in English or Hinglish, with only the most important stories (3 to 10, ranked by Trust Score, never a fixed 5). Every story passes through 4 agents and becomes final only when you approve it.")
+st.write("Your 7 AM briefing — news for every interest, in English or Hinglish, with only the most important stories (3 to 10, ranked by Trust Score, never a fixed 5). Every story passes through 4 agents and the briefing is final automatically — guardrails decide what passes.")
 st.caption("Production grade: live RSS every day, all interests, caching, duplicates removed, original source linked. Job news is real news, not a job opening — always check the official site before applying.")
 
 # --- Input: language, interests, custom topic, size ---
@@ -713,10 +713,8 @@ llm_seconds = round(time.time() - llm_start, 1)
 # --- LLMOps log: har briefing ka time / tokens / cost ---
 log_briefing(len(picked), elapsed + llm_seconds, llm_calls, total_in_tokens, total_out_tokens)
 
-# --- Human approval (HIL): tu approve kare, tabhi final ---
-st.subheader(f"4 agents picked these {len(picked)} stories — approve them to make the briefing final")
-approved_titles = []
-approved_rows = []
+# --- Final briefing: full auto — guardrails decide, no approval needed ---
+st.subheader(f"4 agents picked these {len(picked)} stories — your final briefing is ready")
 
 for _, row in picked.iterrows():
     st.markdown(f"### {row['title']}")
@@ -729,30 +727,22 @@ for _, row in picked.iterrows():
     if row["is_job"] == "Yes":
         st.warning("This is jobs-related NEWS, not a job opening — check the official site before applying.")
     if row["trust"] < 60:
-        st.error("Low trust — please verify it yourself before approving.")
-    ok = st.checkbox(f"Approve: {row['title']}", key=f"approve_{row['title']}")
-    if ok:
-        approved_titles.append(row["title"])
-        approved_rows.append(row)
+        st.error("Low trust — verify it yourself before sharing.")
     st.divider()
 
-if st.button("Build final briefing (approved stories only)"):
-    if not approved_titles:
-        st.warning("No stories approved yet — approve at least 1 first.")
-    else:
-        st.subheader("Your final briefing — Done for today")
-        st.write(f"{len(approved_titles)} approved stories.")
-        briefing_text = f"Morning Briefing — {len(approved_titles)} stories\n\n"
-        for title in approved_titles:
-            st.write("- " + title)
-            briefing_text += f"- {title}\n"
-        for row in approved_rows:
-            if row.get("link"):
-                briefing_text += f"  Link: {row['link']}\n"
-        st.download_button(
-            "Download briefing (.txt)", briefing_text, file_name="morning-briefing.txt"
-        )
-        st.success("That is Human-in-the-Loop — the agent suggested, you decided.")
+st.subheader("Your final briefing — Done for today")
+st.write(f"{len(picked)} stories.")
+briefing_text = f"Morning Briefing — {len(picked)} stories\n\n"
+for _, row in picked.iterrows():
+    st.write("- " + row["title"])
+    briefing_text += f"- {row['title']}\n"
+for _, row in picked.iterrows():
+    if row.get("link"):
+        briefing_text += f"  Link: {row['link']}\n"
+st.download_button(
+    "Download briefing (.txt)", briefing_text, file_name="morning-briefing.txt"
+)
+st.success("Fully automated — the agents fetched, summarized, checked and ranked every story.")
 
 # --- Phase 2: LLMOps Dashboard — har briefing ka time / tokens / cost ---
 with st.expander("LLMOps Dashboard — time, tokens and cost"):

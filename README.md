@@ -1,13 +1,13 @@
 # Morning Briefing Agent
 
-A 7am briefing — AI news + Jobs + your interests, only the most important stories (3-10, picked by Trust Score). Language: Hinglish or English (default English). 4 agents + human approval.
+A 7am briefing — AI news + Jobs + your interests, only the most important stories (3-10, picked by Trust Score). Language: Hinglish or English (default English). 4 agents, fully automated.
 
 **Live:** [Streamlit App](https://morning-briefing-agent.streamlit.app/) · **Telegram bot:** [@morning_briefing_news_agent_bot](https://t.me/morning_briefing_news_agent_bot) · **Repo:** [github.com/ishwarsoni/morning-briefing-agent](https://github.com/ishwarsoni/morning-briefing-agent)
 
 ## What makes it different?
 - **Hinglish briefing** — none of TLDR, Rundown, Brief.news, Particle, Briefly offer it
 - **India jobs track** — jobs-related news; if it is an opening, check the official site before applying
-- **Human-in-the-Loop** — the agent suggests, you approve the final briefing
+- **Fully automated** — the agents fetch, summarize, check and rank; guardrails decide what passes
 - **Guardrail + Trust Score** — checks source, date, link, sensational claims and old news
 
 ## Architecture
@@ -74,7 +74,7 @@ python3 daily_briefing.py --send-telegram  # send on Telegram
 5. `.github/workflows/daily-briefing.yml` runs daily at 01:30 UTC = 07:00 IST. Manual run: Actions tab → Run workflow
 
 ## Files
-- `app.py` — Streamlit dashboard (Research + Summarizer + Guardrail + Personalizer + HIL + LLMOps)
+- `app.py` — Streamlit dashboard (Research + Summarizer + Guardrail + Personalizer + LLMOps)
 - `daily_briefing.py` — 7am sender (RSS + Gemini + Guardrail + Telegram/Email/WhatsApp)
 - `config/interests.yaml` — 13 interests, RSS queries, "Why it matters for you" lines (outside the code)
 - `tests/test_briefing.py` — 38 unit tests
