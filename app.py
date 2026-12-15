@@ -97,41 +97,6 @@ RSS_FEEDS = {
 
 ALL_INTERESTS = list(RSS_FEEDS.keys())
 
-# Har category ke liye "Tere liye kyun" line — abhi template hai.
-# Aage Din 8-9 me Gemini LLM se har story ki alag line banegi.
-WHY_FOR_YOU = {
-    "AI News": "Tere liye kyun: OncoLink aur interview me kaam aayega.",
-    "Jobs": "Tere liye kyun: AI Engineer / Intern role se related news hai — opening ho to official site pe check karke apply karna.",
-    "Tech": "Tere liye kyun: Roz ka tech update hai, jo kaam ko easy ya automate kar sakta hai.",
-    "Startups": "Tere liye kyun: Startup me kya problem hai, aur AI se kya solve ho raha hai — yehi tera second project wala angle hai.",
-    "Finance": "Tere liye kyun: Market aur paise se related update hai.",
-    "Cricket": "Tere liye kyun: Cricket ka update hai.",
-    "Sports": "Tere liye kyun: Sports ka update hai.",
-    "Bollywood": "Tere liye kyun: Entertainment ka update hai.",
-    "Politics": "Tere liye kyun: India ki badi khabar hai.",
-    "World": "Tere liye kyun: Duniya ki badi khabar hai.",
-    "Science": "Tere liye kyun: Science ka naya update hai.",
-    "Health": "Tere liye kyun: Health se related update hai.",
-    "Education": "Tere liye kyun: Exams / education se related update hai.",
-}
-
-# English wali "Why it matters for you" line — user ko news English me chahiye.
-WHY_FOR_YOU_EN = {
-    "AI News": "Why it matters for you: Useful for OncoLink and interviews.",
-    "Jobs": "Why it matters for you: Related to AI Engineer / Intern roles — if it is an opening, check the official site before applying.",
-    "Tech": "Why it matters for you: A daily tech update that can make your work easier or automated.",
-    "Startups": "Why it matters for you: Shows what problems startups face and what AI is solving.",
-    "Finance": "Why it matters for you: An update about markets and money.",
-    "Cricket": "Why it matters for you: A cricket update.",
-    "Sports": "Why it matters for you: A sports update.",
-    "Bollywood": "Why it matters for you: An entertainment update.",
-    "Politics": "Why it matters for you: A big story from India.",
-    "World": "Why it matters for you: A big story from the world.",
-    "Science": "Why it matters for you: A new science update.",
-    "Health": "Why it matters for you: A health-related update.",
-    "Education": "Why it matters for you: An update related to exams and education.",
-}
-
 SENSATIONAL_WORDS = ["breaking!!", "replace all", "tomorrow!!!", "shocking", "you won't believe"]
 
 
@@ -226,9 +191,6 @@ def fetch_all_news(wanted_tuple, custom=""):
     feeds_to_fetch = {cat: RSS_FEEDS.get(cat, []) for cat in wanted}
     if custom:
         feeds_to_fetch[custom] = [gn_url(custom)]
-        if custom not in WHY_FOR_YOU:
-            WHY_FOR_YOU[custom] = f"Tere liye kyun: {custom} tera apna interest hai, isliye ye news chuni hai."
-            WHY_FOR_YOU_EN[custom] = f"Why it matters for you: {custom} is your own interest, that is why this story was picked."
 
     for category, urls in feeds_to_fetch.items():
         for feed_url in urls:
@@ -260,8 +222,6 @@ def fetch_all_news(wanted_tuple, custom=""):
                     "source": source,
                     "date": entry.get("published", ""),
                     "summary_en": summary,
-                    "why_for_you": WHY_FOR_YOU.get(category, ""),
-                    "why_for_you_en": WHY_FOR_YOU_EN.get(category, ""),
                     "is_job": "Yes" if category == "Jobs" else "No",
                     "has_source": "Yes" if source else "No",
                     "has_date": "Yes" if entry.get("published") else "No",
@@ -285,17 +245,14 @@ def filter_fresh(df, max_days=FRESH_DAYS):
 
 
 # ---------------------------------------------------------------------------
-# Agent 2 — Summarizer Agent: 2-line summary (Hinglish ya English)
+# Agent 2 — Summarizer Agent: news paragraph summary (Hinglish ya English)
 # ---------------------------------------------------------------------------
 def make_summary(row, language="english"):
-    """Template summary: Summary + 'why' line jod do. LLM fail ho to yehi use hota hai."""
-    if language == "english":
-        why = row.get("why_for_you_en", "") if hasattr(row, "get") else row["why_for_you_en"]
-        if not why:
-            why = "Why it matters for you: This story matches your interest."
-    else:
-        why = row.get("why_for_you", "") if hasattr(row, "get") else row["why_for_you"]
-    return f"{row['summary_en']} {why}"
+    """Template summary: sirf news ka paragraph, koi extra line nahi.
+
+    LLM fail ho to yehi use hota hai.
+    """
+    return row["summary_en"]
 
 
 def make_hinglish_summary(row):
@@ -339,7 +296,7 @@ def get_gemini_key():
 
 
 def gemini_summarize(title, summary_en, category, api_key, language="english"):
-    """Gemini se 2-line summary banao — Hinglish ya English, language ke hisab se.
+    """Gemini se news paragraph summary banao — Hinglish ya English, language ke hisab se.
 
     Returns: (text, input_tokens, output_tokens) — fail ho to (None, 0, 0).
     Model pehle gemini-2.5-flash-lite, fail ho to gemini-3.5-flash-lite try karo.
@@ -348,20 +305,18 @@ def gemini_summarize(title, summary_en, category, api_key, language="english"):
         return None, 0, 0
     if language == "english":
         prompt = (
-            f"Summarize this news in EXACTLY 2 lines in simple English. "
-            f"Line 1: what happened (include numbers/dates if any). "
-            f"Line 2: start EXACTLY with 'Why it matters for you: ' and write why it matters "
-            f"for an AI Engineer Intern interested in {category}. "
-            f"Do not invent anything, use only the given info.\n\n"
+            "Summarize this news in 3-4 lines in simple English: what happened, "
+            "with key details (include numbers/dates if any). "
+            "Write only the news paragraph, nothing else. "
+            "Do not invent anything, use only the given info.\n\n"
             f"Title: {title}\nSummary: {summary_en}"
         )
     else:
         prompt = (
-            f"Is news ko EXACTLY 2 lines me easy Hinglish me summarize karo. "
-            f"Line 1: kya hua (number/date ho to likho). "
-            f"Line 2: EXACTLY 'Tere liye kyun: ' se shuru karo, aur ek {category} me interested "
-            f"AI Engineer Intern ke liye kyun kaam ki hai, ye likho. "
-            f"Jhooth mat likho, sirf di hui info use karo.\n\n"
+            "Is news ko 3-4 lines me easy Hinglish me summarize karo: kya hua, "
+            "detail ke saath (number/date ho to likho). "
+            "Sirf news ka paragraph likho, aur kuch nahi. "
+            "Jhooth mat likho, sirf di hui info use karo.\n\n"
             f"Title: {title}\nSummary: {summary_en}"
         )
     payload = json.dumps({

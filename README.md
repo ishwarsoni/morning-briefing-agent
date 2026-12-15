@@ -27,7 +27,7 @@ Google News RSS (free) ──> Research Agent ──> Guardrail Agent ──> Pe
 | Research | 13 interests, 15 RSS feeds, parallel fetch, dedup | Google News RSS, ThreadPool |
 | Guardrail | Trust Score 0-100, last 7 days only, sensational-claim check | Rule-based, test-covered |
 | Personalizer | +10 boost for Jobs, rank by Trust, top 5 | Ranking |
-| Summarizer | 3-4 line summary, "Why it matters for you" line | Gemini 2.5-flash-lite, template fallback |
+| Summarizer | 3-4 line news summary | Gemini 2.5-flash-lite, template fallback |
 | Scheduler | Every morning 7am IST, 2 retries, tests first | GitHub Actions (cron 01:30 UTC) |
 
 ## Live results (verified 7 Dec 2026)
@@ -76,7 +76,7 @@ python3 daily_briefing.py --send-telegram  # send on Telegram
 ## Files
 - `app.py` — Streamlit dashboard (Research + Summarizer + Guardrail + Personalizer + LLMOps)
 - `daily_briefing.py` — 7am sender (RSS + Gemini + Guardrail + Telegram/Email/WhatsApp)
-- `config/interests.yaml` — 13 interests, RSS queries, "Why it matters for you" lines (outside the code)
+- `config/interests.yaml` — 13 interests and RSS queries (outside the code)
 - `tests/test_briefing.py` — 38 unit tests
 - `eval_run.py`, `data/eval_scores.csv` — Eval (Gemini 2.63/3 vs template 2.16/3)
 - `data/sample_news.csv` — sample data for learning

@@ -19,7 +19,6 @@ def _row(**kw):
         "source": "The Hindu",
         "date": (datetime.now(timezone.utc) - timedelta(hours=5)).strftime("%a, %d %b %Y %H:%M:%S GMT"),
         "summary_en": "Indian graduates ke liye AI jobs badh rahi hain.",
-        "why": "Tere liye kyun: Interview me kaam aayega.",
         "is_job": False,
         "link": "https://example.com/ai-jobs",
     }
@@ -78,21 +77,21 @@ def test_filter_fresh_drops_old():
 
 
 # --- Summarizer ---
-def test_template_summary_has_why_line():
+def test_template_summary_only_news_paragraph():
     s = db.template_summary(_row(), "hinglish")
-    assert "Tere liye kyun:" in s
-    assert "AI jobs" in s
+    assert s == "Indian graduates ke liye AI jobs badh rahi hain."
+    assert "Tere liye kyun:" not in s
 
 
 def test_template_summary_english_default():
     s = db.template_summary(_row())
-    assert "Why it matters for you:" in s
+    assert "Why it matters" not in s
     assert "Tere liye kyun:" not in s
 
 
-def test_template_summary_english_uses_english_why():
+def test_template_summary_english_is_plain_summary():
     s = db.template_summary(_row(), "english")
-    assert "Why it matters for you: Useful for OncoLink and interviews." in s
+    assert s == "Indian graduates ke liye AI jobs badh rahi hain."
 
 
 def test_trust_score_english_reasons():
@@ -102,28 +101,28 @@ def test_trust_score_english_reasons():
 
 
 def test_format_briefing_english():
-    picked = [_row(hinglish="Line 1. Why it matters for you: useful.", trust=100)]
+    picked = [_row(hinglish="AI jobs badh rahi hain.", trust=100)]
     text = db.format_briefing(picked, "Sun, 06 Dec 2026", "english")
     assert "Today's top stories:" in text
     assert "not a job opening" in text
 
 
 def test_format_briefing_hinglish():
-    picked = [_row(hinglish="Line 1. Tere liye kyun: kaam aayega.", trust=100)]
+    picked = [_row(hinglish="AI jobs badh rahi hain.", trust=100)]
     text = db.format_briefing(picked, "Sun, 06 Dec 2026", "hinglish")
     assert "Aaj ki top stories:" in text
     assert "job opening nahi" in text
 
 
-def test_config_why_en_present():
-    assert db.WHY_EN["AI News"].startswith("Why it matters for you:")
-    assert len(db.WHY_EN) == 13
+def test_config_no_why_lines():
+    assert not hasattr(db, "WHY_EN")
+    assert not hasattr(db, "WHY_FOR_YOU")
 
 
 # --- Interest order ---
 def _orow(cat, trust=100, title="t"):
     return {"title": title, "category": cat, "source": "S", "date": "",
-            "summary_en": "s", "why": "", "is_job": cat == "Jobs",
+            "summary_en": "s", "is_job": cat == "Jobs",
             "link": "", "trust": trust}
 
 
@@ -239,13 +238,13 @@ def test_config_ai_news_has_two_queries():
     assert len(db.RSS_FEEDS["AI News"]) == 2
 
 
-def test_config_why_lines_present():
-    assert db.WHY_FOR_YOU["Jobs"].startswith("Tere liye kyun:")
+def test_config_jobs_queries_present():
+    assert len(db.RSS_FEEDS["Jobs"]) == 2
 
 
 # --- Delivery ---
 def test_format_briefing_contains_titles_and_trust():
-    picked = [_row(hinglish="Line 1. Tere liye kyun: kaam aayega.", trust=100)]
+    picked = [_row(hinglish="AI jobs badh rahi hain.", trust=100)]
     text = db.format_briefing(picked, "Sun, 06 Dec 2026")
     assert "AI jobs boom" in text
     assert "Trust: 100/100" in text

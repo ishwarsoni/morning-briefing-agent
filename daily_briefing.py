@@ -82,46 +82,10 @@ FALLBACK_FEEDS = {
     "Health": ["health news India"],
     "Education": ["education India exams"],
 }
-FALLBACK_WHY = {
-    "AI News": "Tere liye kyun: OncoLink aur interview me kaam aayega.",
-    "Jobs": "Tere liye kyun: AI Engineer / Intern role se related news hai — opening ho to official site pe check karke apply karna.",
-    "Tech": "Tere liye kyun: Roz ka tech update hai, jo kaam ko easy ya automate kar sakta hai.",
-    "Startups": "Tere liye kyun: Startup me kya problem hai, aur AI se kya solve ho raha hai.",
-    "Finance": "Tere liye kyun: Market aur paise se related update hai.",
-    "Cricket": "Tere liye kyun: Cricket ka update hai.",
-    "Sports": "Tere liye kyun: Sports ka update hai.",
-    "Bollywood": "Tere liye kyun: Entertainment ka update hai.",
-    "Politics": "Tere liye kyun: India ki badi khabar hai.",
-    "World": "Tere liye kyun: Duniya ki badi khabar hai.",
-    "Science": "Tere liye kyun: Science ka naya update hai.",
-    "Health": "Tere liye kyun: Health se related update hai.",
-    "Education": "Tere liye kyun: Exams / education se related update hai.",
-}
-FALLBACK_WHY_EN = {
-    "AI News": "Why it matters for you: Useful for OncoLink and interviews.",
-    "Jobs": "Why it matters for you: Related to AI Engineer / Intern roles — if it is an opening, check the official site before applying.",
-    "Tech": "Why it matters for you: A daily tech update that can make your work easier or automated.",
-    "Startups": "Why it matters for you: Shows what problems startups face and what AI is solving.",
-    "Finance": "Why it matters for you: An update about markets and money.",
-    "Cricket": "Why it matters for you: A cricket update.",
-    "Sports": "Why it matters for you: A sports update.",
-    "Bollywood": "Why it matters for you: An entertainment update.",
-    "Politics": "Why it matters for you: A big story from India.",
-    "World": "Why it matters for you: A big story from the world.",
-    "Science": "Why it matters for you: A new science update.",
-    "Health": "Why it matters for you: A health-related update.",
-    "Education": "Why it matters for you: An update related to exams and education.",
-}
 # Language: "hinglish" ya "english". CLI --language se set hota hai, default english.
 LANGUAGE = "english"
 
 
-def why_line(category, lang=None):
-    """Category ki 'why' line us language me do."""
-    lang = lang or LANGUAGE
-    if lang == "english":
-        return WHY_EN.get(category, "")
-    return WHY_FOR_YOU.get(category, "")
 FALLBACK_DEFAULTS = {
     "fresh_days": 7, "briefing_size": 10, "min_trust": 90,
     "min_briefing_size": 3, "whatsapp_chunk": 1000,
@@ -133,30 +97,25 @@ FALLBACK_DEFAULTS = {
 def load_config():
     """config/interests.yaml padho. Na mile ya PyYAML na ho to fallback use karo.
 
-    Returns: (feeds {category: [rss_url, ...]}, why {category: Hinglish line},
-              why_en {category: English line}, defaults dict)
+    Returns: (feeds {category: [rss_url, ...]}, defaults dict)
     """
     defaults = dict(FALLBACK_DEFAULTS)
     feeds = {cat: [gn_url(q) for q in qs] for cat, qs in FALLBACK_FEEDS.items()}
-    why = dict(FALLBACK_WHY)
-    why_en = dict(FALLBACK_WHY_EN)
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "config", "interests.yaml")
     if yaml is None or not os.path.exists(path):
-        return feeds, why, why_en, defaults
+        return feeds, defaults
     try:
         with open(path, encoding="utf-8") as f:
             cfg = yaml.safe_load(f) or {}
         defaults.update(cfg.get("defaults", {}) or {})
         for cat, info in (cfg.get("interests", {}) or {}).items():
             feeds[cat] = [gn_url(q) for q in info.get("queries", [])]
-            why[cat] = info.get("why", "")
-            why_en[cat] = info.get("why_en", "")
-        return feeds, why, why_en, defaults
+        return feeds, defaults
     except Exception:
-        return feeds, why, why_en, defaults
+        return feeds, defaults
 
 
-RSS_FEEDS, WHY_FOR_YOU, WHY_EN, CONFIG = load_config()
+RSS_FEEDS, CONFIG = load_config()
 FRESH_DAYS = int(CONFIG.get("fresh_days", 7))
 DEFAULT_SIZE = int(CONFIG.get("briefing_size", 10))
 MIN_TRUST = int(CONFIG.get("min_trust", 90))
@@ -271,7 +230,6 @@ def fetch_all_news(interests, custom=""):
                 rows.append({
                     "title": title, "category": category, "source": source,
                     "date": entry.get("published", ""), "summary_en": summary or title,
-                    "why": why_line(category),
                     "is_job": category == "Jobs", "link": link,
                 })
     return rows, total, failed
@@ -330,9 +288,8 @@ def trust_score(row, lang=None):
 
 # --- Summarizer ---
 def template_summary(row, lang=None):
-    lang = lang or LANGUAGE
-    why = row.get("why", "") if lang == "hinglish" else why_line(row.get("category", ""), "english")
-    return f"{row['summary_en']} {why}"
+    """Template summary: sirf news ka paragraph, koi extra line nahi."""
+    return row["summary_en"]
 
 
 def gemini_summarize(title, summary_en, category, api_key, lang=None):
@@ -341,19 +298,17 @@ def gemini_summarize(title, summary_en, category, api_key, lang=None):
     lang = lang or LANGUAGE
     if lang == "english":
         prompt = (
-            "Summarize this news in 3-4 lines in simple English. "
-            "Lines 1-2: what happened, with key details (include numbers/dates if any). "
-            "Last 1-2 lines: start EXACTLY with 'Why it matters for you: ' and write why it matters "
-            f"for an AI Engineer Intern interested in {category}. "
+            "Summarize this news in 3-4 lines in simple English: what happened, "
+            "with key details (include numbers/dates if any). "
+            "Write only the news paragraph, nothing else. "
             "Do not invent anything, use only the given info.\n\n"
             f"Title: {title}\nSummary: {summary_en}"
         )
     else:
         prompt = (
-            "Is news ko 3-4 lines me easy Hinglish me summarize karo. "
-            "Lines 1-2: kya hua, detail ke saath (number/date ho to likho). "
-            "Aakhri 1-2 lines: EXACTLY 'Tere liye kyun: ' se shuru karo, aur ek "
-            f"{category} me interested AI Engineer Intern ke liye kyun kaam ki hai, ye likho. "
+            "Is news ko 3-4 lines me easy Hinglish me summarize karo: kya hua, "
+            "detail ke saath (number/date ho to likho). "
+            "Sirf news ka paragraph likho, aur kuch nahi. "
             "Jhooth mat likho, sirf di hui info use karo.\n\n"
             f"Title: {title}\nSummary: {summary_en}"
         )
